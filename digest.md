@@ -69,7 +69,8 @@ graph LR
 
 ## Tickets
 
-- `implement <ticket>` is the request to launch an orchestrator with the Agent tool; the worker asks the ticket's open decisions first, never runs `bump-version`, never writes a record, never scores itself. — `CLAUDE.md` §When the owner says implement, `AgentConduct.md` §4.1
+- `implement <ticket>` is the request to launch an orchestrator with the Agent tool; the lead asks the ticket's open decisions first; no worker runs `bump-version`, writes a record or scores itself. — `CLAUDE.md` §When the owner says implement, `AgentConduct.md` §4.1
+- A ticket with lanes is implemented by one worker per lane, all ready lanes launched at once, each in its own worktree on the files it owns, after the orchestrator has frozen the shared interfaces; one orchestrator quotes each lane, then the merged whole, and makes one release call; the lead merges a lane only once it is passed. — `CLAUDE.md` §When the owner says implement, `AgentConduct.md` §4.3
 - A planning ticket archived on or after 2026-10-09 needs an orchestrator's record naming it, or `cgitsync commit` refuses; a ticket the owner dropped opens with `> **Dropped — YYYY-MM-DD, owner's decision.**`. — `sshKeyGen-dev.md` §The pair rule
 - An open ticket is `HT-BETA_<priority>-<rank>_<Name>_DevPlanTicket.md` with a matching `*Branch: HT-BETA*` line, and is cited by name in prose. — `TICKETLIFECYCLE.md` §2, §3, `DevTickets/README.md` §2
 - Archiving writes the history ticket in `archive/` (only a link may be corrected) and its never-edited copy in `archive/.deepArchive/`, in the change that finishes the work. — `TICKETLIFECYCLE.md` §4.1, §5
