@@ -1,27 +1,23 @@
 # AGENT
 
-*Created: 2026-08-31*
+*Created: 2026-12-01*
 
 *Fills in: ../../.distant/dev-sync/AGENT.md*
 
 ## Abstract — read this first
 
-This is ComplexGitSync's filled-in instance of the project-agnostic
-multi-agent role template — see the `AGENT.md` template in
-`.agent/.distant/dev-sync/` (`flipoyo/DevSpec`, mounted directly —
-`.agentSpec`, the repository it used to nest inside, is not mounted by this
-project at all) for the full six-role roster, scope definitions, and
-generic handoff rules. What follows
-is only what differs from, or narrows, that template for this project
-specifically: which roles this project actually exercises, and the one
-project-specific handoff rule (`AdditionalSpecs.md` binding Dev inside
-`src/ComplexGitSync/`).
+This is adminSys's filled-in instance of the project-agnostic multi-agent role
+template, the `AGENT.md` in `.agent/.distant/dev-sync/` (`flipoyo/DevSpec`), which holds
+the full six-role roster, scope definitions and generic handoff rules. What follows is
+only what differs from, or narrows, that template here: which roles this project
+exercises, and the one project-specific handoff rule (`AdditionalSpecs.md` §3, the OS
+boundary, binding Dev in every script).
 
 ```mermaid
 graph TD
-    O["Orchestration<br/>specs, planning tickets"] --> D["Dev<br/>Python"]
-    O --> CI["CI/CD<br/>pixi lint + test"]
-    O --> E["Editing<br/>LaTeX, Markdown, Mermaid"]
+    O["Orchestration<br/>specs, planning tickets"] --> D["Dev<br/>bash (Python with AsPackage)"]
+    O --> CI["Gate<br/>lint + sys detect + check-public, local"]
+    O --> E["Editing<br/>README, docs/, TUTOS/, Mermaid"]
     D --> CI
     E --> O
     CI --> O
@@ -34,28 +30,33 @@ graph TD
 
 | Agent | This project's scope |
 |---|---|
-| **Orchestration** | `.agent/.distant/dev-sync/DevSpecs.md`, `AdditionalSpecs.md`, `audit.md`, and the planning tickets under `.agent/.local/.dev/DevTickets/` — named and filed per `.agent/.distant/ticket/TICKETLIFECYCLE.md`. |
-| **Dev** | Python only — `src/ComplexGitSync/` and `tests/`. The template's other listed languages (C, Rust, Flex/Bison, Fortran, C++, Make) are not part of this codebase. |
-| **CI/CD** | `pixi run lint` (ruff), `pixi run test` (pytest: `tests/unit` + `tests/integration`), and the Pixi environment itself. |
-| **Editing** | LaTeX under `docs/`, Markdown under `DevTickets/` and the README, and Mermaid diagrams. This project has no Slidev decks, so that part of the template's scope is unused here. |
-| **Maths** | Not used in practice — ComplexGitSync has no numerical/derivation work to route to this role. |
-| **Scientific editing** | Not used in practice — no bibliography or citation content in this project. |
+| **Orchestration** | `AdditionalSpecs.md`, `audit.md`, and the planning tickets under `.agent/.local/.dev/DevTickets/`, named and filed per `.agent/.distant/ticket/TICKETLIFECYCLE.md`. |
+| **Dev** | Bash: `bin/`, `common/`, `lib/`, `os/`. Python only once the owner adopts `AsPackage`, then `src/adminsys/` and `tests/`. |
+| **CI/CD** | There is no CI. The role keeps the local gate run before every commit: `pixi run lint` (`bash -n` and shellcheck), `pixi run sys detect`, `pixi run check-public`, and the Pixi environments. |
+| **Editing** | The root `README.md`, `CLASSIFICATION.md`, `CHANGELOG.md`, `docs/`, `TUTOS/`, the Markdown under `DevTickets/`, and Mermaid diagrams. The README stays the admin's front page, in the order of an install. |
+| **Maths** | Not used. |
+| **Scientific editing** | Not used. |
 
 ## Project-specific handoff rule
 
-Rules specific to this package's own Python source — the ring model, import
-boundaries, module ceilings — live in `AdditionalSpecs.md`'s
-"Architectural Overview" section and bind the Dev agent whenever it is
-working inside `src/ComplexGitSync/`. (`audit.md` is a different
-file — findings, legacy references, and open decisions/risks, not
-architecture rules.) The template's other handoff rules (one concern per
-commit, up-front decomposition of multi-role tasks) apply here unchanged.
+The OS boundary of `AdditionalSpecs.md` §3 binds the Dev agent in every script: only
+`os/<family>/` names a distribution's tools. The template's other handoff rules (one
+concern per commit, up-front decomposition of multi-role tasks) apply unchanged.
 
-## In a nested tree (NestedAgentMaster §7)
+## In a nested tree
 
-Under a PROJECT that nests ComplexGitSync (`initialise`, or `bootstrap` of a spec that nests it), the PROJECT's orchestrator
-leads and this project's agents work as its workers. They read the PROJECT's tickets and the shared specs,
-and keep their own skills and `AdditionalSpecs.md`. Inside `src/ComplexGitSync/` this project's own checklist binds (lint,
-ceilings, `bump-build`, its own release); the PROJECT's rules apply where the two meet: the commit message and the shared
-release. Standalone, with ComplexGitSync as the root of its tree, these agents are their own master. Details:
-`AdditionalSpecs.md` §A `.cgs` asks, the `.gts` may refuse.
+adminSys's tree nests ComplexGitSync as a read-only tool. ComplexGitSync's own agents and
+rules never act from this tree: a change ComplexGitSync needs is written as a short ticket
+for ComplexGitSync's own tree. The same holds for sshKeyGen, developed in its own
+Operating Space.
+
+## The orchestrator's quote
+
+Under `implement`, the orchestrator quotes the diff against the eight steps of
+[as-dev.md](../.dev/as-dev.md), and adds two lines:
+
+- **Docs touched.** Every document the doc-impact map (`as-dev.md`, step 7) names for the
+  diff, and whether it was updated in the same change. A document the map names and the
+  diff leaves stale is a blocking defect.
+- **Ran on.** The OS family each machine-changing command was run on (a container or a
+  disposable machine, never the workstation), and the families it did not run on.
