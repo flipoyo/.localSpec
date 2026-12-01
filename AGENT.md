@@ -1,27 +1,19 @@
 # AGENT
 
-*Created: 2026-08-31*
+*Created: 2026-12-01*
 
 *Fills in: ../../.distant/dev-sync/AGENT.md*
 
 ## Abstract — read this first
 
-This is ComplexGitSync's filled-in instance of the project-agnostic
-multi-agent role template — see the `AGENT.md` template in
-`.agent/.distant/dev-sync/` (`flipoyo/DevSpec`, mounted directly —
-`.agentSpec`, the repository it used to nest inside, is not mounted by this
-project at all) for the full six-role roster, scope definitions, and
-generic handoff rules. What follows
-is only what differs from, or narrows, that template for this project
-specifically: which roles this project actually exercises, and the one
-project-specific handoff rule (`AdditionalSpecs.md` binding Dev inside
-`src/ComplexGitSync/`).
+sshKeyGen's instance of the shared agent-role template. Only what this project narrows is
+written here; the roles' definitions and the handoff rules are the template's.
 
 ```mermaid
 graph TD
-    O["Orchestration<br/>specs, planning tickets"] --> D["Dev<br/>Python"]
-    O --> CI["CI/CD<br/>pixi lint + test"]
-    O --> E["Editing<br/>LaTeX, Markdown, Mermaid"]
+    O["Orchestration<br/>specs, tickets, version level, records"] --> D["Dev<br/>Python, src/sshKeyGen/"]
+    O --> CI["CI/CD<br/>pixi lint + test, ci.yml"]
+    O --> E["Editing<br/>README, TUTOS, docs, Mermaid"]
     D --> CI
     E --> O
     CI --> O
@@ -34,28 +26,13 @@ graph TD
 
 | Agent | This project's scope |
 |---|---|
-| **Orchestration** | `.agent/.distant/dev-sync/DevSpecs.md`, `AdditionalSpecs.md`, `audit.md`, and the planning tickets under `.agent/.local/.dev/DevTickets/` — named and filed per `.agent/.distant/ticket/TICKETLIFECYCLE.md`. |
-| **Dev** | Python only — `src/ComplexGitSync/` and `tests/`. The template's other listed languages (C, Rust, Flex/Bison, Fortran, C++, Make) are not part of this codebase. |
-| **CI/CD** | `pixi run lint` (ruff), `pixi run test` (pytest: `tests/unit` + `tests/integration`), and the Pixi environment itself. |
-| **Editing** | LaTeX under `docs/`, Markdown under `DevTickets/` and the README, and Mermaid diagrams. This project has no Slidev decks, so that part of the template's scope is unused here. |
-| **Maths** | Not used in practice — ComplexGitSync has no numerical/derivation work to route to this role. |
-| **Scientific editing** | Not used in practice — no bibliography or citation content in this project. |
+| **Orchestration** | [AdditionalSpecs.md](AdditionalSpecs.md), [audit.md](audit.md), the tickets in `.agent/.local/.dev/DevTickets/`; quotes a worker's change, chooses the version level and runs `pixi run bump-version`, writes the record (`cgitsync self-history add`) |
+| **Dev** | Python only: `src/sshKeyGen/` and `tests/`, bound by AdditionalSpecs §4 (security) and §5 (frozen constants) |
+| **CI/CD** | `pixi run lint`, `pixi run test`, `.github/workflows/ci.yml`, the Pixi environments (default and `cgs`) |
+| **Editing** | `README.md` (the short front page), `TUTOS/`, `docs/`, `CHANGELOG.md`, Mermaid |
+| **Maths**, **Scientific editing** | Not used |
 
 ## Project-specific handoff rule
 
-Rules specific to this package's own Python source — the ring model, import
-boundaries, module ceilings — live in `AdditionalSpecs.md`'s
-"Architectural Overview" section and bind the Dev agent whenever it is
-working inside `src/ComplexGitSync/`. (`audit.md` is a different
-file — findings, legacy references, and open decisions/risks, not
-architecture rules.) The template's other handoff rules (one concern per
-commit, up-front decomposition of multi-role tasks) apply here unchanged.
-
-## In a nested tree (NestedAgentMaster §7)
-
-Under a PROJECT that nests ComplexGitSync (`initialise`, or `bootstrap` of a spec that nests it), the PROJECT's orchestrator
-leads and this project's agents work as its workers. They read the PROJECT's tickets and the shared specs,
-and keep their own skills and `AdditionalSpecs.md`. Inside `src/ComplexGitSync/` this project's own checklist binds (lint,
-ceilings, `bump-build`, its own release); the PROJECT's rules apply where the two meet: the commit message and the shared
-release. Standalone, with ComplexGitSync as the root of its tree, these agents are their own master. Details:
-`AdditionalSpecs.md` §A `.cgs` asks, the `.gts` may refuse.
+A change to anything that derives, seals or reads a secret goes to Dev with AdditionalSpecs
+§4 and §5 as its spec, and the orchestrator checks S1 to S9 when it quotes the change.

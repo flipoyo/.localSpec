@@ -1,92 +1,35 @@
-# Architecture and Consistency Audit
+# Audit — sshKeyGen's findings and open risks
 
-*Created: 2026-05-14*
+*Created: 2026-12-01*
 
-This file tracks audit findings for the `.cgs` format, CLI authoring,
-provider identity, and runtime boundary: intentional legacy references that
-are not bugs, the acceptance checks that back this project's format/provider
-guarantees, and open decisions or risks as they arise. The static
-architecture reference this file used to carry (the Ring model, module
-responsibility table, format ownership, and provider contract) moved to
-`AdditionalSpecs.md`'s "Architectural Overview" section — see
-that file, or `docs/DevGuide/architecture.md`, for how the system is built.
-Historical regrouping plans are kept under `.agent/.local/.dev/DevTickets/archive/`, and are
-explicitly marked as archives.
+## Abstract — read this first
 
-## Intentional legacy references
+**What this document is.** What is known to be wrong, unproven or undecided in sshKeyGen
+today. Not rules: those are [AdditionalSpecs.md](AdditionalSpecs.md).
 
-- `examples/normalized_template.cgs` is a developer-facing canonical expansion,
-  paired with the minimal `examples/template.cgs`.
-- Explicit/verbose `.cgs` data in tests verifies advanced overrides and backward
-  compatibility; it is not the recommended authoring style.
-- Files explicitly marked as historical under `.agent/.local/.dev/DevTickets/`, and the archived
-  `.agent/.local/.dev/DevTickets/archive/20260519_CorPlan.md` diagram, may retain old terminology
-  to document migrations.
-- `.gts`, `.lgr`, synchronization, freeze, and kernel semantics remain outside
-  this format/provider audit and were not redesigned.
+**Why it exists.** A risk written only in a ticket disappears when the ticket is archived.
 
-## Acceptance checks
+**What you will find.** One table of findings, each with its state and where it is
+handled.
 
-Repository tests cover repository-ID parsing, canonical normalization, invalid
-provider and identifier rejection, Codeberg equivalence between file and CLI
-authoring, SSH/HTTPS remote generation for all providers, explicit custom URLs,
-offline `create-cgs`, minimal serialization, and semantic tree round trips.
-The authoritative execution results are reported with the Phase 6 change set.
+**Who it is for.** The orchestrator, when ranking tickets; the owner.
 
-## Open decisions / risks
+**What you need to do with it.** Close a row in the change that fixes it; add one when a
+change finds a risk it does not fix.
 
-- `ledger_entry.py`/`integrity.py`/`ledger_store.py` implement the
-  hash-chained ledger's mechanics, but `SyncLedger`'s actual write path
-  (backing `cgitsync verify`) is not yet wired to them — tracked here until
-  that wiring lands, rather than left implicit in the module table it used
-  to live next to.
-- **Tree-wide branch propagation defeats per-repository branch pinning.**
-  `operations.restart_tree` (behind `pull`/`pull-force`) reads the root
-  repository's current branch and propagates it to every repository in the
-  tree before pulling. The AgenticMounts layout pins `.localSpec` and
-  `.claude` to a branch named after the project (`default_branch` per
-  repository entry, honoured correctly by `initialise`/`bootstrap`), so a
-  `pull` on such a tree would move those two mounts off their pinned branch
-  onto the root's. Not yet decided: whether `restart_tree` should respect a
-  repository's declared `default_branch` instead of the global one, or
-  whether the global-branch model is the intended contract and the pinning
-  is what should give. Surfaced while implementing
-  `.agent/.local/.dev/DevTickets/archive/20260905_agenticMountStep2-DevPlanTicket.md`, and
-  **confirmed by an incident on 2026-09-05**: a `cgitsync checkout` run to
-  review a branch created that branch in all six mounts, four of them shared
-  with other projects, and the following `pull` failed outright. Nothing was
-  pushed and the repair was one `git branch -d` per mount. Now tracked as its
-  own priority ticket, `.agent/.local/.dev/DevTickets/archive/20260906_BranchPinning_DevPlanTicket.md`.
-- **An attached tree root never records its resolved branch.** When
-  `initialise` attaches the existing checkout as the root rather than cloning
-  it, nothing sets `resolved_ref_name`, so any code falling back through
-  `resolved_ref_name or target_ref_name` reaches the branch the `.cgs`
-  *declares* rather than the one actually resolved. The two differ whenever a
-  clone fell back — the runtime log records exactly that for `docs`:
-  `target_ref_name: autoTest, resolved_ref_name: main`. This was defect B in
-  `.agent/.local/.dev/DevTickets/archive/20260906_DetachedHeadPreflight_DevPlanTicket.md`; the ticket fixed the
-  symptom (the preflight no longer guesses a branch for a detached HEAD) and
-  deferred this cause by decision D3. Not yet decided: whether attaching a
-  root should record its checked-out branch, or whether the fallback chain
-  should prefer `fallback_branch` over the declared name.
-- **A private/local repository's branch is computed two different ways,
-  and only the privacy-blind one runs before the first clone.**
-  `resolve_declared_ref` (`tree/registry.py`'s GT-LOAD, `tree/discovery.py`'s
-  GT-DISCOVER) has no `private`/`writable` parameter and cannot apply
-  `private_local_branch`; `resolve_propagated_ref`
-  (`tree/git_tree_branch.py`, every branch move after the tree exists) does.
-  The two agree only if a `.cgs` author hand-types
-  `private_local_branch(project_name, project_branch)` into the entry's
-  `default_branch` field — which goes stale silently (`examples/molonari.cgs`
-  still carries `"lMOLO"`, `molonari-light.cgs`'s project name, instead of
-  `"MOLONARI"`) and has to name a branch that exists on the remote before
-  the very first `initialise`, when a private/local branch is meant to be
-  created lazily. Reproduced against this tree's own remote: `cgitsync
-  initialise examples/molonari-light.cgs` fails with `No cloneable branch
-  found for ComplexGitSync: expected one of ['lMOLO', 'lMOLO']` — the
-  duplicate is the declared/fallback pair collapsing onto one hand-typed
-  string. Tracked as
-  [InstallFrontier](../.dev/DevTickets/archive/20260930_InstallFrontier_DevPlanTicket.md) (merged from PrivateLocalBranchAtClone).
-- No other open finding is outstanding as of this rewrite. This section is
-  a live log, not a fixed list — add a bullet here as soon as a real
-  decision or risk surfaces, and remove it once resolved.
+```mermaid
+graph LR
+    F["finding"] -->|"planned"| T["DevTickets/openTickets"]
+    F -->|"fixed"| X["row removed,<br/>same change"]
+```
+
+---
+
+| # | Finding | Since | State | Handled by |
+|---|---|---|---|---|
+| A1 | Windows is untested: POSIX modes (S5) and `pass_fds` | 0.2.0 | open | not planned |
+| A3 | S3's common-password list is a short built-in list, not 10 000 entries; length is the real defence | 0.2.0 | accepted | KeyGenPackage, deviation |
+| A5 | The owner's workstation has two `Host github.com` blocks, a dead `IdentityFile`, and five commit e-mails across projects | 2026-12-01 | open | GitIdentities |
+| A6 | atCGS still holds its own copy of the derivation; C6's vectors and the atCGS files in `tests/fixtures/` keep the two equal | 0.2.0 | open | `DevTickets/Dependency/atCGS/rename-uKey.md` |
+| A8 | atCGS still reads and writes `~/.cgs/.glyph/<uid>.glyph` and `ATCGS_GLYPHS`; genkey 1.0.0 uses `~/.cgs/.ukey/<uid>.ukey` and `ATCGS_UKEYS`, so the two do not find each other's file until atCGS is renamed | 1.0.0 | open | `DevTickets/Dependency/atCGS/rename-uKey.md` |
+| A7 | Work up to 0.4.3 was done by one agent with no orchestrator; KeyGenPackage was quoted after the fact on 2026-12-01 (74/100), and the defects that quote found were fixed the same day, except what history cannot change (no orchestrator then, old commit messages) and A1, A3 | 0.2.0 | accepted | owner, 2026-12-01 |
