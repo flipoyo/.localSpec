@@ -85,13 +85,13 @@ commands and their options, the `pixi run` tasks, the `os_*` function names, the
 - Nothing private is published: `check-public` must pass, `secrets/` stays encrypted, and
   no key, token or address of a real server is written in clear in a tracked file.
 - adminSys installs **public** keys only; it never makes, reads or stores a private key, a
-  GLYPH or a token.
+  UniversalKey or a token.
 
 ## 6. The boundary with the other tools
 
 | Tool | Owns | adminSys's side |
 |---|---|---|
-| sshKeyGen | keys, the GLYPH, identity profiles | prepares the place a GLYPH and an agent socket live in; installs public keys |
+| sshKeyGen | keys, the UniversalKey, identity profiles | prepares the place a UniversalKey and an agent socket live in; installs public keys |
 | atCGS | the gate of an Operating Space, profiles, register, published identities | reads them, never writes them |
 | ComplexGitSync | the trees, the Operating Spaces | `pixi run cgitsync` from the `cgs` environment; never edits the `ComplexGitSync/` checkout |
 

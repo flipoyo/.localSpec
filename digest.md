@@ -40,7 +40,7 @@ graph LR
 - `bin/sys` needs only bash and the repository's files: never pixi or Python, so a fresh server runs it after `git clone`. — `AdditionalSpecs.md` §3
 - The default pixi environment keeps no Python; Python lives in a separate environment (`cgs`). — `as-dev.md` §Commands
 - A command that changes the machine requires root and says so; a command that does not never asks for it. — `AdditionalSpecs.md` §5
-- adminSys installs public keys only; it never makes, reads or stores a private key, a GLYPH or a token. — `AdditionalSpecs.md` §5–§6
+- adminSys installs public keys only; it never makes, reads or stores a private key, a UniversalKey or a token. — `AdditionalSpecs.md` §5–§6
 - Nothing private is published: `check-public` passes, `secrets/` stays encrypted, no real server's key, token or address is in clear in a tracked file. — `AdditionalSpecs.md` §5
 - Python work goes through `pixi`, never bare `pip`, `python -m pip` or `venv`. — `DevSpecs.md` §Python Environment and Package Management
 
