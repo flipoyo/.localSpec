@@ -49,6 +49,12 @@ graph LR
 - Every agentic topic has one shared pattern and at most one local fill-in; a fill-in opens with a `*Fills in:*` line and states only the project's choices. — `SpecTree.md` §2
 - A rule goes in this digest, and a mount or spec file in `AgenticManifest.md`, in the same change that adds it. — `SpecTree.md` §3–§5
 - Never write in `.agent/.distant/` or in the `ComplexGitSync/` checkout from this tree; sshKeyGen is changed in its own Operating Space only. — `AgenticManifest.md` §Mounts, `AGENT.md` (.localSpec) §In a nested tree
+- `update agent` is an owner command and its own permission; its orders are in the session entry, with the project's tools named. — `SpecTree.md` §6–§7, `CLAUDE.md` §When the owner says update agent
+- Under `update agent`, only the shared mounts behind their remote are fast-forwarded; one that cannot fast-forward is reported and left as it is. — `SpecTree.md` §7 step 2
+- `update agent` never fast-forwards `ComplexGitSync/`: it is the tool, not an agentic mount. — `CLAUDE.md` §When the owner says update agent
+- Under `update agent`, only what moved in a shared mount is work, and every choice it leaves to the project is asked of the owner before it is written. — `SpecTree.md` §7 steps 3, 5
+- A local document that contradicts a shared pattern is a failure, not a note. — `SpecTree.md` §7 step 6
+- `update agent` never changes the product's code (a needed code change becomes a ticket), never releases, and never commits or pushes unless the owner asks. — `SpecTree.md` §7
 - An open ticket is cited by name, never by path, because finishing it renames it. — `TICKETLIFECYCLE.md` §2.2
 
 ## Attribution and commits
@@ -81,7 +87,7 @@ graph LR
 - Archiving a planning ticket writes the history ticket in `archive/` and an immutable copy in `archive/.deepArchive/`, in one change. — `TICKETLIFECYCLE.md` §4.1
 - A ticket that names lanes gets one worker per lane, launched together, each in its own worktree; the lead never writes a lane's code while that lane has a worker. — `AgentConduct.md` §4.1 step 6, §4.3; `CLAUDE.md` §When the owner says implement
 - A lane's worker writes only the files its lane owns, never the version fields, the CHANGELOG's version heading or the ticket. — `AgentConduct.md` §4.3
-- One orchestrator per ticket, never one per lane: it freezes the shared interfaces before any lane starts, and makes the release call once per gate on the merged whole. — `AgentConduct.md` §4.3
+- One orchestrator per ticket, never one per lane: it freezes the shared interfaces before any lane starts, writes one record per lane, and makes the release call once per gate on the merged whole. — `AgentConduct.md` §4.3
 - A lane is merged only after the orchestrator passes it. — `AgentConduct.md` §4.1 step 6
 - One concern per commit across agents. — `.agent/.distant/dev-sync/AGENT.md` §Handoff rules
 
