@@ -70,11 +70,16 @@ graph LR
 ## Tickets
 
 - `implement <ticket>` is the request to launch an orchestrator with the Agent tool; the worker asks the ticket's open decisions first, never runs `bump-version`, never writes a record, never scores itself. — `CLAUDE.md` §When the owner says implement, `AgentConduct.md` §4.1
+- A ticket with lanes is implemented by one worker per lane, all ready lanes launched at once, each in its own worktree on the atCGS files it owns, after the orchestrator has frozen the shared interfaces; one orchestrator quotes each lane, then the merged whole, and makes one release call; the lead merges a lane only once it is passed. — `AgentConduct.md` §4.3, `CLAUDE.md` §When the owner says implement
 - A planning ticket archived in `archive/` on or after 2026-10-09 needs an orchestrator's record naming it, or `cgitsync commit` refuses; a dropped one opens with `> **Dropped — YYYY-MM-DD, owner's decision.**`. — `atcgs-dev.md` §The pair rule
 - An open ticket is `HT-BETA_<priority>-<rank>_<Name>_DevPlanTicket.md` with a matching `*Branch: HT-BETA*` line, and is cited by name in prose. — `.agent/.local/.dev/DevTickets/README.md` §2, `TICKETLIFECYCLE.md` §2, §3
 - Archiving writes the history ticket in `archive/` and its never-edited copy in `archive/.deepArchive/`, in the change that finishes the work; `archive/.beforeHT-BETA/` is read only. — `TICKETLIFECYCLE.md` §4.1, §5, `DevTickets/README.md` §1
 - A short ticket is stamped and moved to `archive/.closedUserTicket/` in the change that satisfies it, and never edited afterwards. — `TICKETLIFECYCLE.md` §6
 - One concern per commit across agents. — `.agent/.distant/dev-sync/AGENT.md` §Handoff rules
+
+## Keeping up with the shared patterns
+
+- `update agent` (the owner's command) fast-forwards the shared mounts under `.agent/.distant/` that are behind, reads their diff, and re-derives only what it reaches: fill-ins, digest lines, the orders in `CLAUDE.md`, the manifest; it asks every open choice, never edits a shared mount, never changes `atcgs/`, and releases, commits or pushes nothing unless asked. — `SpecTree.md` §7, `CLAUDE.md` §When the owner says update agent
 
 ## Documents
 
