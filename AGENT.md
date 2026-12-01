@@ -50,6 +50,28 @@ rules never act from this tree: a change ComplexGitSync needs is written as a sh
 for ComplexGitSync's own tree. The same holds for sshKeyGen, developed in its own
 Operating Space.
 
+## Lanes — several workers on one ticket
+
+When a planning ticket names lanes (the first is `AsPackage`), its implementation uses the
+three roles of [AgentConduct.md](../../.distant/dev-sync/AgentConduct.md) §4.3:
+
+| Role | Here |
+|---|---|
+| **Lead** | The session the owner talks to. Launches the workers in parallel with the Agent tool (`isolation: "worktree"`), merges each passed lane into `HT-BETA` |
+| **Worker** | One per lane, in its own worktree, writing only the files the ticket's lane table gives it; works against the frozen interfaces and stubs |
+| **Orchestrator** | One per ticket. Freezes the interfaces in [AdditionalSpecs.md](AdditionalSpecs.md) before any lane starts; quotes each lane, then each merged wave; bumps and records once per gate |
+
+```mermaid
+graph LR
+    O1["Orchestrator<br/>freezes interfaces"] --> L["Lead launches<br/>every ready lane at once"]
+    L --> W1["Worker lane 1<br/>worktree"]
+    L --> W2["Worker lane 2<br/>worktree"]
+    L --> Wn["Worker lane n<br/>worktree"]
+    W1 & W2 & Wn -->|"quote per lane"| O2["Orchestrator"]
+    O2 -->|"passed"| M["Lead merges"]
+    M -->|"gate: quote the whole,<br/>bump once"| O2
+```
+
 ## The orchestrator's quote
 
 Under `implement`, the orchestrator quotes the diff against the eight steps of

@@ -79,6 +79,10 @@ graph LR
 - A planning ticket's filename prefix (`HT-BETA_`) and its `*Branch:*` line must agree. — `TICKETLIFECYCLE.md` §2.3
 - A short ticket is stamped and moved to `archive/.closedUserTicket/` in the change that satisfies it, and never edited afterwards. — `TICKETLIFECYCLE.md` §6
 - Archiving a planning ticket writes the history ticket in `archive/` and an immutable copy in `archive/.deepArchive/`, in one change. — `TICKETLIFECYCLE.md` §4.1
+- A ticket that names lanes gets one worker per lane, launched together, each in its own worktree; the lead never writes a lane's code while that lane has a worker. — `AgentConduct.md` §4.1 step 6, §4.3; `CLAUDE.md` §When the owner says implement
+- A lane's worker writes only the files its lane owns, never the version fields, the CHANGELOG's version heading or the ticket. — `AgentConduct.md` §4.3
+- One orchestrator per ticket, never one per lane: it freezes the shared interfaces before any lane starts, and makes the release call once per gate on the merged whole. — `AgentConduct.md` §4.3
+- A lane is merged only after the orchestrator passes it. — `AgentConduct.md` §4.1 step 6
 - One concern per commit across agents. — `.agent/.distant/dev-sync/AGENT.md` §Handoff rules
 
 ## Documents
