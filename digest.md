@@ -75,6 +75,7 @@ graph LR
 - A planning ticket archived on or after 2026-10-09 needs an orchestrator's record naming it, or `cgitsync commit` refuses; a ticket the owner dropped opens with `> **Dropped — YYYY-MM-DD, owner's decision.**`. — `sshKeyGen-dev.md` §The pair rule
 - An open ticket is `HT-BETA_<priority>-<rank>_<Name>_DevPlanTicket.md` with a matching `*Branch: HT-BETA*` line, and is cited by name in prose. — `TICKETLIFECYCLE.md` §2, §3, `DevTickets/README.md` §2
 - Archiving writes the history ticket in `archive/` (only a link may be corrected) and its never-edited copy in `archive/.deepArchive/`, in the change that finishes the work. — `TICKETLIFECYCLE.md` §4.1, §5
+- A ticket holds no real e-mail address, account name, employer or full name: it writes `<pro-address>`, `<account>` and the like, and the values are asked of the owner at execution with `AskUserQuestion`. — `sshKeyGen-dev.md` §Tickets are anonymous
 - A short ticket is stamped and moved to `archive/.closedUserTicket/` in the change that satisfies it, and never edited afterwards. — `TICKETLIFECYCLE.md` §6
 - One concern per commit across agents. — `AGENT.md` (dev-sync) §Handoff rules
 
