@@ -48,6 +48,7 @@ graph LR
 
 ## The two levels of the spec tree
 
+- `update agent` (the owner's command) fast-forwards the shared mounts under `.agent/.distant/` that are behind, reads their diff, and re-derives only what it reaches: fill-ins, digest lines, the orders in `CLAUDE.md`, the manifest; it asks every open choice, never edits a shared mount, never changes `src/`, and releases, commits or pushes nothing unless asked. — `SpecTree.md` §7, `CLAUDE.md` §When the owner says update agent
 - Every agentic topic has one shared pattern and at most one local fill-in, which opens with a `*Fills in:*` line and states only this project's choices. — `SpecTree.md` §2
 - A rule goes in this digest, and a mount or spec file in the manifest, in the same change that adds it. — `SpecTree.md` §3–§5
 
