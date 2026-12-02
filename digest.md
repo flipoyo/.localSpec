@@ -54,6 +54,8 @@ graph LR
 
 - Every agentic topic has one shared pattern and at most one local fill-in; a fill-in opens with a `*Fills in:*` line naming its pattern and states only the project's choices, names and exceptions — it never restates the pattern. — `SpecTree.md` §2
 - A rule goes in the digest, and a mount or spec file in the manifest, in the same change that adds it. — `SpecTree.md` §3–§5
+- The session entry states, as orders, every owner command a pattern defines (`implement`, `update agent`), with this project's tools named. — `SpecTree.md` §6
+- `update agent` fast-forwards only the shared mounts that moved, with `git -C .agent/.distant/<mount> pull --ff-only`, and re-derives the fill-ins, digest lines, orders and manifest from their diff alone; it never edits, merges into or pushes a shared mount, never changes `src/` or a library, never bumps a version, and asks every choice the pattern leaves open before writing it. — `SpecTree.md` §7; `CLAUDE.md` §When the owner says `update agent`
 - An open ticket is cited by name, never by path, because finishing it renames it. — `TICKETLIFECYCLE.md` §2.2
 - `.agent/` is a plain directory and never itself a mounted repository. — `AgenticManifest.md` §Mounts
 
@@ -91,6 +93,8 @@ graph LR
 - A ticket's Decisions for the owner are asked before the first edit; a recommendation is never taken as the answer. — `AgentConduct.md` §4.1
 - The worker never runs `bump-version`, writes a self-history record, or scores its own work; the orchestrator does, and re-quotes after every fix. — `AgentConduct.md` §4.1
 - A planning ticket's filename branch prefix and its own `*Branch:*` line must agree. — `TICKETLIFECYCLE.md` §2.3
+- A ticket that names lanes gets one worker per lane, all launched at once, under one orchestrator that freezes the shared interfaces first, quotes each lane and then the merged whole, and makes the release call once; a lane confined to the cawaqs root runs with `isolation: "worktree"`, a lane touching a library or `scripts` never runs in parallel; the lead never writes a lane's code and never merges a lane not passed, and two lanes never edit one file. — `AgentConduct.md` §4.3; `CLAUDE.md` §When the owner says implement, step 7
+- Only a ticket a `DevTickets/Roadmap/` plan lists carries a role (`ORX`, `DEV<n>`) after its rank, dropped on archiving; it is started only when its roadmap shows it `ready`, and its archiving updates the roadmap (node `done`, tickets it unblocked `ready`, gate dated) in the same change; otherwise only ORX edits a roadmap. — `TICKETLIFECYCLE.md` §2.4, §8
 - A short ticket is stamped and moved to `archive/.closedUserTicket/` in the same change that satisfies it, and never edited afterwards. — `TICKETLIFECYCLE.md` §6
 - Archiving a planning ticket writes two copies in one change: the history ticket in `archive/`, whose only allowed edit is a corrected link, and an immutable deep-archived copy in `archive/.deepArchive/`, never edited at all. — `TICKETLIFECYCLE.md` §4.1
 - One concern per commit across agents: a `DELETE`/`MOVE`/`CHANGE` by one role is never bundled with another role's change. — `.agent/.distant/dev-sync/AGENT.md` §Handoff rules
