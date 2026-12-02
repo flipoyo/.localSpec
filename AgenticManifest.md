@@ -39,7 +39,7 @@ the `.cgs`. The private/local ones are on `cgs_HT-BETA`, the shared ones on `mai
 | `.agent/.distant/ticket` | `github:flipoyo/.ticketing` | distant | How a ticket is named, ranked, moved and closed |
 | `.agent/.distant/dev-sync` | `github:flipoyo/DevSpec` | distant | Development philosophy, agent conduct, versioning, the spec tree, the role template |
 | `.agent/.distant/documentation` | `github:flipoyo/DocSpec` | distant | How a Markdown document is written |
-| `.agent/.local/.dev` | `github:flipoyo/.dev` | local | The checklist, versioning and its script, the spec-tree check, `DevTickets/` |
+| `.agent/.local/.dev` | `github:flipoyo/.dev` | local | The checklist, versioning and its script, the spec-tree check, the owner-command check, `DevTickets/` |
 | `.agent/.local/.localSpec` | `github:flipoyo/.localSpec` | local | Architecture and security rules, roles, audit, digest, this manifest |
 | `.agent/.local/.claude` | `github:flipoyo/.claude` | local | `CLAUDE.md` and the reading order |
 
@@ -66,3 +66,19 @@ the `.cgs`. The private/local ones are on `cgs_HT-BETA`, the shared ones on `mai
 | [AgentDataContract.md](../../.distant/dev-sync/AgentDataContract.md) | `.agent/.distant/dev-sync` | pattern | exempt: the owner's intent; the binding half is AgentConduct §3 |
 | [DOCSTYLE.md](../../.distant/documentation/DOCSTYLE.md) | `.agent/.distant/documentation` | pattern | cited |
 | [TICKETLIFECYCLE.md](../../.distant/ticket/TICKETLIFECYCLE.md) | `.agent/.distant/ticket` | pattern | cited |
+
+## Owner commands
+
+*What the owner types, and what `pixi run agentic --help` prints* (SpecTree §8). A command
+listed here has its orders in a `## When the owner says` section of
+[CLAUDE.md](../.claude/CLAUDE.md), and the reverse; `pixi run agentic --check` fails when
+the two lists differ, or when a command SpecTree §8 requires is missing. All five are required;
+atCGS adds none of its own.
+
+| command | does | defined in |
+|---|---|---|
+| `implement <ticket>` | a worker implements the ticket, an orchestrator quotes it and makes the release call | AgentConduct §4.1 |
+| `update agent` | pulls the shared mounts that moved and re-derives the project level from them | SpecTree §7 |
+| `transfer ticket` | carries the tickets of `DevTickets/dependencies/` to the Operating Spaces they name | AgentConduct §4.4 |
+| `write DevPlanTicket <object>` | writes a plan cut into lanes for parallel workers, and archives the object it came from | TICKETLIFECYCLE §9.1 |
+| `plan <goal>` | writes the roadmap of a goal for people holding ORX and DEV1, DEV2, … | TICKETLIFECYCLE §9.2 |

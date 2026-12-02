@@ -57,7 +57,7 @@ graph LR
 - In the public repository, an example that needs an agent's vendor or model writes `vendor-name` and `model-name`; README's *LLM assistance* section names none. — `atcgs-dev.md` §Attribution
 - A self-history record never reaches a public repository. — `AgentConduct.md` §3
 - Never push without being asked; deliver the commit message and let the owner commit. — `AgentConduct.md` §1
-- A commit message starts with `cgs-<version>` (or `atcgs-<version>`), is one message for every repository the change touched, plain English, three lines at most, with no backtick, no `$(` and no `'`. — `AgentConduct.md` §2, `atcgs-dev.md` step 8
+- A commit message starts with `cgs-<version>` (or `atcgs-<version>`), is one message for every repository the change touched, plain English, three lines at most, with no apostrophe, no double quote, no backtick and no `$`, checked before it is delivered. — `AgentConduct.md` §2, `atcgs-dev.md` step 8
 
 ## Before a task is finished
 
@@ -75,11 +75,15 @@ graph LR
 - An open ticket is `HT-BETA_<priority>-<rank>_<Name>_DevPlanTicket.md` with a matching `*Branch: HT-BETA*` line, and is cited by name in prose. — `.agent/.local/.dev/DevTickets/README.md` §2, `TICKETLIFECYCLE.md` §2, §3
 - Archiving writes the history ticket in `archive/` and its never-edited copy in `archive/.deepArchive/`, in the change that finishes the work; `archive/.beforeHT-BETA/` is read only. — `TICKETLIFECYCLE.md` §4.1, §5, `DevTickets/README.md` §1
 - A short ticket is stamped and moved to `archive/.closedUserTicket/` in the change that satisfies it, and never edited afterwards. — `TICKETLIFECYCLE.md` §6
+- Nobody writes outside this Operating Space, lead, worker or orchestrator: work another one must do becomes a short ticket in `.agent/.local/.dev/DevTickets/dependencies/<name>/`, carried over only by the owner command `transfer ticket`; a diff outside the tree is a blocking defect, and every launch prompt repeats it. — `AgentConduct.md` §4.4, `TICKETLIFECYCLE.md` §1.2, `CLAUDE.md` §When the owner says implement
+- `write DevPlanTicket <object>` writes a plan that always has a Lanes section and archives its object in the same change; `plan <goal>` writes a roadmap and never invents the people who hold ORX and DEV; both launch nobody and ask first. — `TICKETLIFECYCLE.md` §9, `CLAUDE.md`
 - One concern per commit across agents. — `.agent/.distant/dev-sync/AGENT.md` §Handoff rules
 
 ## Keeping up with the shared patterns
 
 - `update agent` (the owner's command) fast-forwards the shared mounts under `.agent/.distant/` that are behind, reads their diff, and re-derives only what it reaches: fill-ins, digest lines, the orders in `CLAUDE.md`, the manifest; it asks every open choice, never edits a shared mount, never changes `atcgs/`, and releases, commits or pushes nothing unless asked. — `SpecTree.md` §7, `CLAUDE.md` §When the owner says update agent
+
+- Every owner command is listed in the manifest and has its orders in `CLAUDE.md`, and the reverse; `pixi run agentic --help` prints them and `pixi run agentic --check` (run by `check-spectree`) fails otherwise. — `SpecTree.md` §5.6, §8
 
 ## Documents
 
