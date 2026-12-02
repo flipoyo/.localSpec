@@ -68,7 +68,7 @@ graph LR
 - **`cgitsync version diagnose` reports the 18 libraries as not versioned**
   and cawaqs as *task needed*, because it reads only the top-level
   `[tasks]`. *Open*, a generic request is filed in
-  `DevTickets/dependency/CGS/`; nothing in CaWaQS waits for it.
+  `DevTickets/dependencies/ComplexGitSync/`; nothing in CaWaQS waits for it.
 
 ## Trials
 
