@@ -87,7 +87,11 @@ Each is a repository at `src/lib<code>`, with its sources in `src/`, a
 - Branches: in a development workspace the cawaqs root is on the bare branch
   `<b>` (`4X`) and every other repository that is not private (the 17
   libraries and `scripts`) is on `<project>_<b>` (`cawaqs_4X`), falling back
-  to `main` when that branch does not exist.
+  to `main` when that branch does not exist. **A library's `main` is shared and
+  never prefixed** (owner, 2026-12-02): on `main`, CaWaQS uses each library's
+  own `main`, which other projects use too, so there is no `cawaqs_main`
+  branch. `make_Cawaqs.sh all`, `make_Cawaqs_from_branches.sh -p cawaqs -b main`,
+  the `scripts` rule (1.0.1) and `cgitsync` 9 all agree on it.
 
 ## 3. The frontier: `scripts`, `.dev`, ComplexGitSync
 
