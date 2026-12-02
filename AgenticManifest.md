@@ -101,3 +101,20 @@ exist is a failure.
 | [anthropic.md](../../.distant/dev-sync/legalTerms/anthropic.md) | `.agent/.distant/dev-sync` | pattern | exempt: a provider-terms assessment, not a rule set |
 | [DOCSTYLE.md](../../.distant/documentation/DOCSTYLE.md) | `.agent/.distant/documentation` | pattern | cited |
 | [TICKETLIFECYCLE.md](../../.distant/ticket/TICKETLIFECYCLE.md) | `.agent/.distant/ticket` | pattern | cited |
+
+## Owner commands
+
+*What the owner types, and what `pixi run agentic --help` prints* (SpecTree §8). A command
+listed here has its orders in a `## When the owner says` section of
+[CLAUDE.md](../.claude/CLAUDE.md), and the reverse; `pixi run agentic --check` fails when
+the two lists differ, or when a command SpecTree §8 requires is missing. The first five are
+required; the last is this project's own.
+
+| command | does | defined in |
+|---|---|---|
+| `implement <ticket>` | a worker implements the ticket, an orchestrator quotes it and makes the release call | AgentConduct §4.1 |
+| `update agent` | pulls the shared mounts that moved and re-derives the project level from them | SpecTree §7 |
+| `transfer ticket` | carries the tickets of `DevTickets/dependencies/` to the Operating Spaces they name | AgentConduct §4.4 |
+| `write DevPlanTicket <object>` | writes a plan cut into lanes for parallel workers, and archives the object it came from | TICKETLIFECYCLE §9.1 |
+| `plan <goal>` | writes the roadmap of a goal for people holding ORX and DEV1, DEV2, … | TICKETLIFECYCLE §9.2 |
+| `implement "CORR: @agent-dev"` | resolves every correction the owner left in a file, as written | CLAUDE.md |

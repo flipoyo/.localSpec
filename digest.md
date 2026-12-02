@@ -64,6 +64,7 @@ graph LR
 - A self-history record never reaches a public repository. — `AgentConduct.md` §3
 - Never push to a remote without being asked; deliver the commit message and let the owner decide whether to commit. — `AgentConduct.md` §1
 - A commit message starts with `adminSys-<version>`, is one message reused in every repository the change touched, plain English, three lines at most. — `AgentConduct.md` §2, `as-dev.md` step 8
+- A commit message holds no apostrophe, double quote, backtick or `$`; the agent checks it before delivering it. — `AgentConduct.md` §2
 
 ## Before a task is finished
 
@@ -89,6 +90,11 @@ graph LR
 - A lane's worker writes only the files its lane owns, never the version fields, the CHANGELOG's version heading or the ticket. — `AgentConduct.md` §4.3
 - One orchestrator per ticket, never one per lane: it freezes the shared interfaces before any lane starts, writes one record per lane, and makes the release call once per gate on the merged whole. — `AgentConduct.md` §4.3
 - A lane is merged only after the orchestrator passes it. — `AgentConduct.md` §4.1 step 6
+- Nobody, lead, worker or orchestrator, writes outside the Operating Space it was launched in; work for another one becomes a ticket in `DevTickets/dependencies/<name>/`, and a diff touching a path outside is a blocking defect. — `AgentConduct.md` §4.1 step 7, §4.4; `TICKETLIFECYCLE.md` §1.2
+- Only the owner command `transfer ticket` carries a dependency ticket to another Operating Space, copying it unchanged to its `shortTickets/` and closing the original; never part of an `implement` run. — `AgentConduct.md` §4.4; `CLAUDE.md` §When the owner says transfer ticket
+- `write DevPlanTicket` writes a plan with a Lanes section always, archives its object in the same change, and launches nobody. — `TICKETLIFECYCLE.md` §9.1; `CLAUDE.md` §When the owner says write DevPlanTicket
+- `plan` asks the owner for the roles and who holds them, never invents people, and writes the roadmap in the form of §8. — `TICKETLIFECYCLE.md` §9.2; `CLAUDE.md` §When the owner says plan
+- Every owner command listed in `AgenticManifest.md` has its orders in `CLAUDE.md`, and the reverse; `pixi run agentic --check` fails otherwise. — `SpecTree.md` §5.6, §8
 - One concern per commit across agents. — `.agent/.distant/dev-sync/AGENT.md` §Handoff rules
 
 ## Documents
