@@ -15,7 +15,7 @@ spec files, and the list fell behind the mounts. It now reads this file, and
 fails when a mount is in the `.cgs` and not here, or here and not in the
 `.cgs` (the SpecTreeManifest ticket).
 
-**What you will find.** A table of mounts, then a table of spec files. Each
+**What you will find.** A table of mounts, a table of spec files, then the table of owner commands. Each
 spec file has a *level*: a shared `pattern`, a local file that `fills in` a
 pattern, or a `standalone` local file (the product's own specification, with
 no pattern above it). The rule is the two-level rule of
@@ -102,3 +102,19 @@ exist is a failure.
 | [anthropic.md](../../.distant/dev-sync/legalTerms/anthropic.md) | `.agent/.distant/dev-sync` | pattern | exempt: a provider-terms assessment, not a rule set |
 | [DOCSTYLE.md](../../.distant/documentation/DOCSTYLE.md) | `.agent/.distant/documentation` | pattern | cited |
 | [TICKETLIFECYCLE.md](../../.distant/ticket/TICKETLIFECYCLE.md) | `.agent/.distant/ticket` | pattern | cited |
+
+## Owner commands
+
+*What the owner types, and what `pixi run agentic --help` prints* (SpecTree §8). A command listed here has its orders in
+a `## When the owner says` section of [CLAUDE.md](../.claude/CLAUDE.md), and the reverse: `pixi run check-spectree`
+fails when the two lists differ, or when a command that SpecTree §8 requires is missing. The first five are required;
+the last is this project's own.
+
+| command | does | defined in |
+|---|---|---|
+| `implement <ticket>` | a worker implements the ticket, an orchestrator quotes it and makes the release call | AgentConduct §4.1 |
+| `update agent` | pulls the shared mounts that moved and re-derives the project level from them | SpecTree §7 |
+| `transfer ticket` | carries the tickets of `DevTickets/dependencies/` to the Operating Spaces they name | AgentConduct §4.4 |
+| `write DevPlanTicket <object>` | writes a plan cut into lanes for parallel workers, and archives the object it came from | TICKETLIFECYCLE §9.1 |
+| `plan <goal>` | writes the roadmap of a goal for people holding ORX and DEV1, DEV2, … | TICKETLIFECYCLE §9.2 |
+| `implement "CORR: @agent-dev"` | resolves every correction the owner left in a file, as written | CLAUDE.md |
