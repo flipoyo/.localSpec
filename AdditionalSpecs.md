@@ -1570,7 +1570,8 @@ promises, in order:
 | on retry | it converges, is a no-op, or refuses explicitly |
 | after a crash | a persistent memory inconsistency is named by an existing `Finding`; a live Git divergence is read from the tree and never invents a finding (RobustnessCrash) |
 
-**The report.** `push`, `tag` and `release freeze` run their per-repository
+**The report.** `tag` and `release freeze` (and `push` before its loop, which
+is whole-tree; its loop reports as F3 says) run their per-repository
 loop through one class, `TreeSweep` (`tree/operations/partial_failure.py`), which
 stops at the first `GitSyncError` and raises `TreePartialFailure`, a
 `GitSyncError` (so it exits 1 and a caller that only knows `GitSyncError`
@@ -1633,6 +1634,227 @@ raises at the nth call of a named method in the same process; `kill` mode runs
 the command in a child that calls `os._exit(137)`. A `raise` test never claims
 to cover a crash window. A killed command leaves its workspace lock behind
 (StateLocking), which the next writing command names as stale.
+
+## The pair gate's bypass, a merge strategy, a true push and branch drift (PairGateOwnerBypass)
+
+Six interfaces are shared by the lanes of this change. They are frozen here,
+before any lane codes: a lane codes against them, never against another
+lane's work in progress, and a change to one is made in this section first.
+Names are exact; a parameter not named here is not added.
+
+### F1. The gate says why (`tree/ticket_gate.py`, `tree/memory/self_history.py`)
+
+- `SelfHistoryRecord.gate_problem() -> str | None`: `None` when the record
+  counts for the gate, else the test it fails, as the clause the refusal
+  prints: `its orchestrator role is <role>, not Orchestration`, or
+  `its worker role and its orchestrator role are both <role>`. It is the
+  only implementation of the role test; `TicketGate` calls it.
+- `SelfHistoryRecord.write` raises `ValueError` before writing anything when
+  the worker's role equals the orchestrator's: `self-history record refused,
+  nothing written: its worker role and its orchestrator role are both <role>,
+  so the pair-rule gate would not count it. Name the worker's role and the
+  orchestrator's apart ("Orchestration" for the orchestrator).` The test
+  lives in `write`, never in `__post_init__`: `TicketGate` reads every record
+  through `from_dict` and fails closed, so a record already written must keep
+  reading.
+- `TicketGate.findings(paths=None) -> list[GateFinding]`, with
+  `GateFinding(ticket: str, record: str | None, problem: str | None)` in
+  `tree/gate_finding.py` (Ring 1, re-exported by `ticket_gate.py`) and
+  `GateFinding.line() -> str`, the refusal's line for one ticket:
+  `record` is the first 12 hex characters of the first record (by file name)
+  that names the ticket, `problem` its `gate_problem()`; both `None` when no
+  record names the ticket. A ticket with any counting record has no finding.
+  `unrecorded` keeps its signature and answers from `findings`.
+- `TicketGate.require(paths=None) -> None` keeps its signature and raises
+  `GitSyncError`. The first two lines and `  - <Name>` for a ticket no
+  record names are today's text, unchanged. A ticket a record names but
+  fails is `  - <Name> (record <12 hex> names it, but <problem>)`. The last
+  paragraph says "Launch the orchestrator, let it quote the work and write the
+  record with 'cgitsync self-history add --ticket <Name>', then commit again."
+  when at least one ticket has no record, and, for the others, "Add a record
+  whose orchestrator role is Orchestration and whose worker role is another,
+  with 'cgitsync self-history add --ticket <Name>', then commit again."; both
+  when both apply. The refusal never mentions `--owner-override`.
+- The caller skips the gate; the gate has no bypass parameter.
+  `TreeCommands.commit(..., owner_override: str | None = None)`: `None` runs
+  the gate; a non-empty string skips `gate.require` and nothing else, prints
+  `pair gate skipped by the owner: <reason>`, and logs the reason in the
+  `commit_start` run-log event as `owner_override`. An empty or blank string
+  raises `GitSyncError("--owner-override needs a reason")` before anything is
+  read. The reason is never in the commit message. The ledger entry of the
+  commit keeps it through its `argv` (the command line as typed, flag and
+  reason included); WIRE proves that with a test. If `argv` is scrubbed or
+  does not reach the entry, WIRE stops and reports it: a new ledger field is a
+  new ledger schema and is not added by this change.
+
+### F2. A strategy for `merge`, and what `merge --into` leaves behind (`tree/operations/merge.py`, `git_repo/git_runner.py`)
+
+- `GitRunner.merge(..., strategy_option: Literal["ours", "theirs"] | None = None)`,
+  in the protocol and the implementation: it adds `-X <value>` after `merge`.
+  `GitRunner.can_merge_cleanly(..., strategy_option=None)` takes the same
+  keyword and answers for the same merge: `is_clean` is true for a conflict
+  `-X` settles, false for one it cannot (modify/delete, binary). These two
+  signatures and their one argument each are the only change to
+  `git_runner.py`, which stays under 2000 lines or the lane stops and says so.
+- `MergeOperation.merge_status`, `merge_tree`, `merge_into_status` and
+  `merge_into_tree` take `strategy_option: Literal["ours", "theirs"] | None = None`
+  (keyword) and pass it to both calls above. `merge_tree_one_at_a_time` does
+  not take it: `merge --resolve` stays for the files one side does not fit.
+  `MergeIntoPlan` gains a last field `strategy_option: str | None = None`, set
+  on every plan of a run that has one; a plan with `strategy_option` set and
+  status `conflicts` is one `-X` cannot settle.
+- `LeftBehind` (`tree/operations/merge_left_behind.py`, Ring 2) holds the
+  rule and the wording: `LeftBehind.names(tree, acts) -> tuple[str, ...]` and
+  `LeftBehind.note(names, source_branch, target_branch) -> str`. The two
+  `MergeOperation` methods below delegate to it.
+- `MergeOperation.left_behind(tree, git_runner, source_branch, target_branch) -> tuple[str, ...]`:
+  the `name` of each writable private/local repository (`RepoScope.PRIVATE`)
+  whose own `merge_into_status` for the two names is in `MERGE_INTO_ACTS`,
+  leaf-first. It reads nothing else and writes nothing. It is empty when the
+  run's scope already holds them.
+- `MergeOperation.left_behind_note(names, source_branch, target_branch) -> str`:
+  `note: private/local repositories still on their <source> line: <n1>, <n2>.
+  Finish them with: cgitsync merge <source> --into <target> --private
+  (or pass --all next time).` WIRE prints it after the plain `merge --into`
+  and after its dry run when `left_behind` is not empty, and never when
+  `--private` or `--all` was given. Behaviour is otherwise unchanged (D4).
+
+### F3. A push that says what it did (`tree/operations/push.py`, `tree/operations/push_outcome.py`)
+
+- `PushOutcome(RepoOutcome)`, frozen, in the new `push_outcome.py`; the added
+  fields all have defaults: `repo_id: str = ""`, `branch: str | None = None`,
+  `remote: str = "origin"`, `result: Literal["pushed", "up-to-date", "skipped", "failed"] = "pushed"`,
+  `reason: str = ""`. `acted` is true exactly when `result == "pushed"`;
+  `failed` exactly when `result == "failed"`; `detail` keeps today's text.
+- `result` is `pushed` only when the remote-tracking ref of the pushed
+  branch (`GitRunner.ref_sha` of `refs/remotes/<remote>/<branch>`) differs
+  after the push from before it, or the branch had none; `up-to-date` when it
+  does not move; `skipped` when the repository is not pushed because the
+  branch recorded is not the branch checked out (`reason`: `recorded branch
+  '<r>' is not the checked-out branch '<c>'`); `failed` when Git or the data
+  guard refused (`reason` is the cause's message).
+- `PushOperation.push_tree(...) -> tuple[PushOutcome, ...]` pushes every
+  planned repository: a `GitSyncError` in one repository ends that
+  repository's outcome as `failed` and the loop goes on (D6). After the loop,
+  when any outcome is `skipped` or `failed`, it raises
+  `PushNotComplete(GitSyncError)` (same module as `PushOutcome`) with
+  `outcomes: tuple[PushOutcome, ...]` (every repository, in order), and the
+  message: `push finished with repositories not pushed (<n> of <m>
+  planned):` then one line `  - <name> (<relative_path>): <result>: <reason>`
+  for each, then `pushed: <k>. Fix the cause and run 'cgitsync push' again:
+  what was pushed is not repeated.` Every refusal that happens before the
+  loop (preflight, encryption, address, data) is unchanged and whole-tree.
+  `tag` and `release freeze` keep `TreeSweep` and `TreePartialFailure`.
+- WIRE logs one `push_repo` run-log event per outcome (`repo`, `branch`,
+  `remote`, `result`, `reason`), `push_end` with `pushed` = the outcomes whose
+  `result == "pushed"`, writes no State on `PushNotComplete`, and exits 1.
+
+### F4. Branch drift (`tree/branch_drift.py`, `git_repo/git_repo.py`, `tree/registry.py`, `tree/gts_document.py`)
+
+- `SyncState.BRANCH_DRIFT = "BRANCH_DRIFT"`. `WorkingGitTree.is_ready` is
+  false while any repository holds it. `status` shows
+  `[BRANCH-DRIFT] br=<recorded>, checked out <live>` (`checked out (detached
+  at <sha7>)` when detached), the text of `BranchDrift.describe`.
+- A repository is recorded on a branch when its `resolved_ref_kind` is
+  `RefKind.BRANCH`, and the branch is its `resolved_ref_name`; a recorded tag
+  or commit is never a drift.
+- `Drift`, frozen: `repo: WorkingRepo`, `recorded: str`, `live: str | None`
+  (`None` when detached), `commit: str | None` (the live `HEAD`),
+  `live_on_remote: bool` (the remote-tracking ref of `live` exists).
+- `BranchDrift`, static methods only:
+  - `nodes(tree, git_runner, *, scope=RepoScope.ALL, ignore_unreadable=False) -> list[Drift]`,
+    leaf-first, reading the live branch through `GitTreeBranches.observed`;
+  - `from_branches(tree, branches, git_runner, *, scope=RepoScope.ALL, ignore_unreadable=False) -> list[Drift]`:
+    `nodes` over a `GitTreeBranches` the command already holds, so `status`
+    reads no branch twice; `nodes` is built on it;
+  - `annotate(tree, branches, git_runner, entries, rows) -> list[tuple[str, ...]]`:
+    the rows of `status` with `[BRANCH-DRIFT] <describe>` appended to the SYNC
+    cell (index 6) of a drifted node; it marks the tree too, and `status` calls
+    it once instead of `nodes` and `mark`;
+  - `mark(tree, drifts) -> None`: sets `BRANCH_DRIFT` on each drifted
+    repository, puts a repository that holds it and no longer drifts back to
+    `ALIGNED`, and calls `tree.recompute_tree_state()`;
+  - `describe(drift) -> str`: the text above after the bracket;
+  - `refuse(drifts, command) -> None`: raises `GitSyncError`, `<command>
+    refused, nothing was touched: these repositories are not on the branch
+    the snapshot records:` then `  - <name> (<relative_path>): <describe>`
+    each, then `A branch was changed outside cgitsync. Take the live branches
+    back with 'cgitsync branch adopt' ('--apply' writes it), or check the
+    recorded ones out again with 'cgitsync checkout <branch>'.` `command` is
+    `commit`, `push`, `merge`, `merge --into`, `tag` or `release freeze`;
+  - `guard(tree, git_runner, command) -> None`: `nodes`, then `mark`, then
+    `refuse` when any. It is the one call a write command makes, before
+    `Preflight.assert_ready` and before anything touches a repository; no
+    command reads drift any other way. WIRE calls it in `commit`, `push`,
+    `merge`, `merge_into`, `tag` and `freeze_release`; `add` and `status` do
+    not. `status` calls `nodes` and `mark`.
+- `SnapshotSchema` (`tree/snapshot_schema.py`) is the one reader of the schema
+  number and of a stored sync state: `CURRENT = "1.2"`, `UNVERSIONED = "1.1"` (a
+  document without the key), `check(document) -> None` (called by
+  `GtsDocument.validate` and the registry loader) and `sync_state(raw) -> SyncState`;
+  both refuse by name with `UnsupportedSnapshotFormatError`.
+  `GtsDocument.CURRENT_SCHEMA_VERSION` is `SnapshotSchema.CURRENT`.
+- The `.gts` is `1.2`. `SnapshotSchema.CURRENT = "1.2"` and
+  `RegistryTranslator.to_gts_document` writes it as `document.schema_version`
+  (outside the State's hash, as the whole `document` table is); a document
+  with no such key is `1.1`. A `1.1` document loads unchanged. A document
+  whose `schema_version` is above `1.2`, or whose `sync_state` this build does
+  not know, raises `UnsupportedSnapshotFormatError` naming the version or
+  the state and "written by a newer ComplexGitSync"; the bare `ValueError` of
+  `SyncState(...)` in `registry.py` is gone. The integrity schema does not
+  change: `sync_state` is hashed already, a drifted node simply holds a value
+  no earlier node held, and no earlier State's hash moves.
+
+### F5. Taking the live branches back (`tree/operations/branch_adopt.py`)
+
+- `AdoptRow`, frozen: `drift: Drift`, `taken: bool`, `reason: str` (empty
+  when taken; `detached HEAD` or `branch '<live>' is not on the remote`
+  otherwise). `AdoptPlan`, frozen: `rows: tuple[AdoptRow, ...]`, properties
+  `taken -> tuple[Drift, ...]` and `refused -> tuple[AdoptRow, ...]`, and
+  `apply(tree) -> int`: for each taken drift sets the repository's current and
+  resolved ref to `BRANCH`/`live`, its `commit_sha` to `drift.commit` and its
+  `sync_state` to `ALIGNED`, then `tree.recompute_tree_state()`; it returns
+  the number of nodes changed and runs no Git.
+- `BranchAdopt.plan(tree, git_runner, *, scope=RepoScope.ALL) -> AdoptPlan`
+  reads through `BranchDrift.nodes` and never calls `Preflight.assert_ready`
+  or `BranchDrift.guard`: it must work on the tree the guard refuses.
+- WIRE: `ComplexGitSyncClient.branch_adopt(*, apply: bool = False) -> AdoptPlan`
+  and `cgitsync branch adopt [--apply]`. Without `--apply` nothing is written.
+  With it, after `apply`, WIRE writes the `.gts` with
+  `write_gts_snapshot(command_origin="branch-adopt")` and logs `branch_adopt`
+  with `source="working-tree"`, `taken` and `refused`. A plan with a refused
+  row ends the run in error naming each, whatever `--apply` says. Nothing
+  here runs `checkout`, `merge` or `push`.
+
+### F6. Pending self-history records (`tree/memory/pending_self_history.py`)
+
+- `PendingSelfHistory(cgitsync_dir: Path)`, frozen:
+  - `count() -> int`: the records in `.cgitsync/.self-history`, the pending
+    half (`SelfHistoryRecord.dirs(...)[1]`);
+  - `declared() -> bool`: the self-history repository is adopted, that is
+    `.cgitsync/.memory/.self-history/.git` exists;
+  - `fold() -> int`: moves each pending record into that mount, removes the
+    empty pending directory, returns the number moved, and `0` when not
+    declared. It is the move `memory_commands._push_self_history` already
+    makes, which now calls it.
+  - `note() -> str | None`: `None` when `count() == 0` or `declared()`, else
+    `note: <n> self-history record(s) exist only in this Operating Space; no
+    .self-history repository is adopted, so they are not pushed. Adopt it with
+    'cgitsync self-history adopt'.`
+- `push` already folds a declared self-history through `memory push`;
+  nothing new is folded by WIRE. WIRE adds
+  `ComplexGitSyncClient.pending_self_history_note() -> str | None` and prints
+  it after `push`; `status` prints it from `orchestre/reporting.py`, both from
+  `note()`.
+
+### What each lane may touch
+
+One file belongs to one lane. A lane never edits `tree/operations/__init__.py`,
+`operating_space/operating_space.py`, `scripts/ceiling_baseline.json` or
+`CHANGELOG.md`: WIRE does, last. A lane imports another lane's module by its
+module path; if it is not in its worktree yet, the lane writes a throwaway
+stub with the frozen names, runs its tests, and leaves the stub out of what it
+delivers. A new test goes in a new file named after the module it tests.
 
 ## Dead branches (BranchProtection M5)
 
