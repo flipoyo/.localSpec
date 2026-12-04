@@ -668,6 +668,7 @@ human-readable summary.
 | `tree/paths.py`, `state_store.py`, `tree/discovery.py`, `status_render.py`, `tree/snapshot_resolver.py` | 0, 1 | Path/CGSHOME resolution (`PathResolver` — the one owner of the `$HOME`/`$CGSTREE` markers; `tree/registry.py` no longer keeps a copy), state-directory allocation, nested-config/`.gitmodules` discovery, pure status-table rendering (including the `SCOPE` column's user-facing wording: `project` / `private/local` / `private/distant` for project / private+writable / private read-only), and default-`.gts`-snapshot resolution — each extracted from `orchestre.py`/`cli/` during the isolation work (`.agent/.local/.dev/DevTickets/archive/20260828_Isolation_DevPlanTicket.md`). `tree/snapshot_resolver.py`'s `describe_*` functions also carry *which input* chose the workspace (`--search-dir` > `$CGSHOME` > current directory) so `cli/` can print it and warn when the resolved CGSHOME does not contain the current directory; the module itself never prints. |
 | `tree/operations/partial_failure.py` | 2 | `TreeSweep`: the one loop every `PARTIAL_REPORT_REQUIRED` write (`push`, `tag`, `release freeze`) runs through, stopping at the first `GitSyncError`; and `TreePartialFailure`, the `GitSyncError` it raises, carrying what completed, what failed and what was never tried, keyed by `repo_id`, and the command to run again. Runs no Git itself. See *How a tree-wide write fails*. |
 | `tree/operations/encryption_guard.py` | 2 | `EncryptionGuard` (EncryptedRepos E1): refuses a `commit` whose staged blob, or a `push` whose commits, hold a file in clear under a git-crypt path; `release freeze` is checked as both. Called by `CommitOperation.commit_tree` and `PushOperation` after their own preflight; one refusal moves nothing. No bypass. It imports `Preflight` for the diagnostic and the message format, so `Preflight` cannot call it. |
+| `tree/operations/stray_repository_guard.py` | 2 | `StrayRepositoryGuard` (CommitIntegrity C1): refuses a `commit` or a `release freeze` that would record a repository nested in another that its `.gitmodules` does not declare: a gitlink (mode `160000`) in the index, or, when everything is about to be staged, an untracked, not-ignored directory holding a `.git`, a worktree included. A repository the `.cgs` declares is no exception (CD2). Called by `CommitOperation.commit_tree` and `PushOperation._prepare_release` before `git_runner.stage_all`, on every commit, `--human` included; `push` does not call it (CD1). Reads git only through `git_runner._query`, adds no `GitRunner` method, writes nothing, has no bypass. `status` prints its findings as warnings through `diagnostics` (CD3). Frozen interface: *Stray repository guard, the frozen interface* below. |
 | `tree/nested_hint.py` | 1 | `NestedHint` (NestedInstall N2): what `nested_config = "auto"` did when it did less than a project keeping its spec in `.config/` meant. `auto` still reads only a root `*.cgs`; `warn_leaf` (install) and `status_lines` (`status`, from `discovery_state`, since a State does not record `nested_config`) name the `.config/*.cgs` files and the `nested_config = ".config/<file>.cgs"` spelling when a repository resolved to a plain leaf, and `warn_graft` names a root `.cgs` that `auto` did graft with its repository count. It changes no rule, so no mounted tree and no State changes. |
 | `tree/operations/encrypted_conflict.py` | 2 | `EncryptedConflict` (EncryptedMerge): `paths` names, among the files a `merge --resolve` stopped on, those a `.gitattributes` asks git-crypt to encrypt, read through `GitCrypt` and never from the content, since an unlocked clone shows one side decrypted with no conflict markers; they join `ResolveOutcome.binary_paths` (no merge tool is opened) and `encrypted_paths`. `notes` is what the CLI prints for each: how to choose a side with `git checkout --ours`/`--theirs`, `git add`, then `merge --resolve` again. Runs no `git-crypt`, installs no merge driver. |
 | `tree/operations/project_claim.py` | 2 | `ProjectClaim.stamp`: after `branch create` or `memory branch` makes an alias branch in a shared repository, commit `.cgitsync-alias` (the SHA-256 of the real name) at its root and put the repository back on its branch. Only when `GitTree.anonymous`. |
@@ -689,6 +690,69 @@ human-readable summary.
 | `cli/encryption_notice.py` | 4 | After `bootstrap` or `initialise`, one line on stderr naming the repositories that are encrypted and locked (EncryptedRepos E2). `orchestre/status_crypt.py` is the `CRYPT` column of `status` as text, added only when a repository is encrypted, so the table of a tree with none is unchanged. |
 | `orchestre/anonymous_install.py` | 3 | `AnonymousInstall`: the one place a `.cgs` becomes a tree (`registry`), so an anonymous project is named by its alias; `resolve` picks the first alias that is free or this project's in every shared (private, writable) remote, by `ls-remote` and one shallow fetch into a scratch directory, and `label` is what a shared register may call the workspace. `bootstrap`/`initialise` resolve; a plain load takes the first candidate. The tree's real root names stay in memory (they are its address) and `RegistryTranslator` writes the alias in a State; `GitTree.anonymous` and `claim` are recorded in the State's `[project]`, with `root_absolute_path` as `$CGSTREE` and no `source_cgs_path`. `orchestre/anonymise.py` (`Anonymise`, `cli/anonymise_command.py`) is the migration: alias branches at the same commits with their claim, pushed; old ones deleted only on `--delete-old` and a confirmation per branch. |
 | `orchestre/running_install.py` | 3 | `RunningInstall` (NestedInstall N1): a declared entry that holds the running ComplexGitSync, found by the package's own directory lying inside the entry's destination, is adopted by `initialise` and never deleted, re-cloned or moved. `adopt` takes the entries `_clone_pending` is about to clone and returns the rest: it checks the clone's `origin` against the declared repository by `owner/repo` (`tail`, however it is spelled), refuses a different one by name before anything is deleted, records its branch, commit and state like a clone would, logs `running_installation_adopted`, and warns with the `git checkout` line when its branch is not the one the tree derives. It writes nothing to the disk. |
+
+### Stray repository guard, the frozen interface
+
+*Frozen 2026-12-04 by the CommitIntegrity orchestrator (wave W0), before lanes GUARD and STATUS start. A change to it is the
+orchestrator's, never a lane's.*
+
+```python
+# tree/operations/stray_repository_guard.py        Ring 2, shaped like EncryptionGuard and AddressGuard
+class StrayRepositoryGuard:
+    @staticmethod
+    def assert_no_stray_repository(
+        tree: WorkingGitTree, git_runner: GitRunner, *,
+        operation_name: str,             # "commit" or "freeze_release"
+        scope: RepoScope = RepoScope.ALL,
+        staging: bool,                   # True: about to run git_runner.stage_all (cases 1 and 2); False: --no-stage (case 1 only)
+    ) -> None: ...                       # raises GitSyncError(Preflight._format_preflight_error(operation_name, blocking, []))
+
+    @staticmethod
+    def diagnostics(
+        tree: WorkingGitTree, git_runner: GitRunner, *, scope: RepoScope,
+    ) -> list[PreflightDiagnostic]: ...  # staging is always assumed True: the report is what a full commit would refuse
+
+    @staticmethod
+    def status_lines(client: Any) -> list[str]: ...  # one 'warning: stray repository in <repo_name>: <message>' per finding; [] on GitSyncError
+```
+
+*Amended 2026-12-04 (owner decisions after W1).* `status_lines(client)` lives in the guard module and `reporting.py`
+only calls it (`lines.extend(StrayRepositoryGuard.status_lines(self.client))`), so `reporting.py` stays at its ceiling. The
+guard also runs in `CommitOperation.add_tree` when `paths is None`, with `operation_name="add"` and `staging=True`,
+before `git_runner.stage_all`, so `release freeze` refuses before staging anything. The owner raised two ceilings and no
+other: `tree/operations/commit.py` loc 151, `tree/operations/push.py` loc 297.
+
+- **Findings.** For each repository of `iter_tree_leaf_first(tree, scope)`, in that order, one `PreflightDiagnostic` per
+  stray path, `repo_name = repo.name`. Case 1: an index entry of mode `160000` whose path the repository's own `.gitmodules`
+  does not declare. Case 2 (only when staging, and always in `diagnostics`): an untracked, not-ignored directory holding a
+  `.git` (file or directory). A directory that is a declared submodule, and a path inside another stray one, is not
+  reported twice. Reads through `git_runner._query` only (`ls-files --stage`, `ls-files --others --exclude-standard
+  --directory`, `config --file .gitmodules --get-regexp path`); a `_query` that fails is a refusal, as in `AddressGuard`.
+- **Severity.** Always `PreflightSeverity.BLOCKING_ERROR`, in `assert_no_stray_repository` and in `diagnostics`. `status`
+  does not take the severity: it prints every finding as a warning (below), and `errors` never counts it (CD3).
+- **Operations.** `assert_no_stray_repository` runs on every `commit`, `--human` included, and in `release freeze`
+  (`PushOperation._prepare_release`) and in `CommitOperation.add_tree` (`operation_name="add"`, only when `paths is None`), before `git_runner.stage_all`, so a refusal stages and commits nothing in any
+  repository. `push` never calls it (CD1). It has no parameter, option or environment variable that skips it.
+- **Wording of a finding** (`message`, one sentence group, no quote character other than the single quotes around the
+  command, as `EncryptionGuard` does; `<path>` is relative to the repository, with `/`):
+
+  | Case | Message |
+  |---|---|
+  | gitlink, not declared | `<path> is recorded as a repository (gitlink) in <repo>, but its .gitmodules does not declare it. Run 'git rm --cached <path>' in <repo>, then ignore the path or remove the directory.` |
+  | gitlink, a repository the `.cgs` declares | `<path> is recorded as a repository (gitlink) in <repo>, but the .cgs declares it as a nested repository: <repo>'s .gitignore lacks the line '/<path>/'. Run 'git rm --cached <path>' in <repo>, then add '/<path>/' to its .gitignore.` |
+  | untracked repository | `<path> holds a repository that git add --all would record as a gitlink in <repo>. Ignore it: add '/<path>/' to <repo>'s .gitignore; or move it out.` |
+  | untracked worktree (the `.git` is a file starting `gitdir:` into a `worktrees/` directory) | `<path> is a git worktree inside <repo>, and git add --all would record it as a gitlink. Run 'git worktree remove <path>' in <repo>.` |
+
+  A message names the repository, the path and the command that settles it, and never a bypass (no `--human`, no
+  `--force`, no option). The error is `Preflight._format_preflight_error(operation_name, blocking, [])`, as the other guards
+  raise it.
+- **How `status` prints it** (STATUS lane, `orchestre/reporting.py`, `ReportRenderer.status`). After the branch findings and
+  `NestedHint.status_lines` and before the `PendingSelfHistory` note, one line per finding:
+  `warning: stray repository in <repo_name>: <message>`, produced by `StrayRepositoryGuard.status_lines(self.client)`
+  (which calls `diagnostics(..., scope=RepoScope.ALL)` once and ignores the severity). A `GitSyncError` or an empty tree gives no line, as `_findings` does. `summary
+  ... errors=` is unchanged: the lines are not rows and do not enter `counts`. STATUS imports the guard and owns none of
+  it; while GUARD is unmerged, its worktree stubs `status_lines`.
+
 
 `__init__.py` and `__main__.py` are out of scope for this audit (public
 re-exports and the module entry-point shim respectively) — they carry no
