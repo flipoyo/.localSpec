@@ -85,6 +85,7 @@ exist is a failure.
 | [CLAUDE.md](../.claude/CLAUDE.md) | `.agent/.local/.claude` | fills in [SpecTree.md](../../.distant/dev-sync/SpecTree.md) | cited |
 | [AGENT.md](../.claude/AGENT.md) | `.agent/.local/.claude` | standalone | exempt: a pointer stating the reading order; carries no rules of its own |
 | [AdditionalSpecs.md](AdditionalSpecs.md) | `.agent/.local/.localSpec` | standalone | cited |
+| [MerkleCore.md](MerkleCore.md) | `.agent/.local/.localSpec` | standalone | cited |
 | [audit.md](audit.md) | `.agent/.local/.localSpec` | standalone | exempt: findings and open risks, not rules |
 | [AGENT.md](AGENT.md) | `.agent/.local/.localSpec` | fills in [AGENT.md](../../.distant/dev-sync/AGENT.md) | exempt: the roster of agent roles; the handoff rules are cited from dev-sync/AGENT.md |
 | [digest.md](digest.md) | `.agent/.local/.localSpec` | standalone | exempt: the digest itself |

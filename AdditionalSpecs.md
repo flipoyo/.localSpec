@@ -645,14 +645,14 @@ human-readable summary.
 | `tree/operations/new_branch.py` | 2 | `NewBranch` (CheckoutBareTip): where a branch the tree creates begins, and the check of its name. `start` creates one repository's branch: a branch the clone knows from its remote is that branch (CheckoutForkGuard), and a derived `<project>_<branch>` it lacks begins at the tip of the bare `<branch>` it holds, locally or on its remote, with no upstream, and is returned as a `Start` so `checkout` and `branch create` say so (`branch_started_at_bare_tip` in the run log, a warning to the caller); else at `HEAD`. `refuse_misspelt` refuses, before anything moves, a name no repository holds that `BranchSpelling` finds close to one the tree does, after one fetch of each repository for the refs a fresh install lacks. `branch create` never runs it: it is how a new name is made on purpose. |
 | `operating_space/operating_space.py` | 2 | `OperatingSpace`: a `WorkingGitTree` in action, the tree being the only reference. It reads the project's name from `GitTree.project_name`, computes `os_id = SHA256(UTF8(NFC(project_name)))`, and computes `H_GITTREE` (`gittree_root`) from the tree with the same `RegistryTranslator.repo_state_dict` and `GtsDocument.repo_leaf` a `.gts` is written and hashed with, so tree and document cannot disagree; `inclusion_proof(repo_id)` proves one repository is in that root from the same leaves. It runs every git operation on a READY tree (checkout, branch, branch list/close, pull of private repositories, add, rm, commit, merge in its three forms, push, tag, release), refusing any other tree through `Preflight.assert_ready`; clone and pull, which make a tree READY, stay on `GitTree.git`. It holds no lifecycle and reimplements none of the tree's machinery. A rejected name (empty, edge whitespace, control character) is never repaired: `os_id` is `None`, `problem` names the rule, `validate` warns. A root repository whose provider name differs from the project's is warned about at load. Neither the id nor the rules are in `integrity_schema = 1`; `tests/unit/test_operating_space.py` freezes the id and `tests/integration/test_operating_space_integrity.py` checks that every document agrees with the tree. |
 | `tree/git_tree.py` | 1 | Tree structures (`GitTree`/`WorkingGitTree`), traversal, lifecycle state; `GitTree.project_name`, the one source of the project's name, read-only, set once when the tree is built (the root entry names it) and changed only by the internal `_rename_project`; `GitTree.git` keeps only clone and pull, the operations that make a tree READY; `to_cgs()` only delegates to `tree/cgs_format.py`. Also maintains `.gitignore` across the tree (`sync_gitignore`) — filesystem-only, no Git/subprocess. Owns privacy state: `propagate_privacy` makes a parent's `private`/`writable` cover everything nested inside it. `WorkingGitTree.profile` is the only answer to USER or DEV: DEV when any repository is effectively private (`AdditionalSpecs.md`, *The tree profile*); `require_dev(command)` refuses a command in a USER tree. |
-| `merkle/merkle_root.py` | 0 | `MerkleRoot`: the one class every hash goes through (MerkleRoot, owner 2026-10-27): the State's three levels (`integrity_schema = 1`: `repo_leaf_hash`, `gittree_root`, `state_hash`), the Omniscience register's hashes (`GLOBAL_SCHEMA = 1`: `os_state_hash`, `record_hash`, `leaf_digest`, `global_root`, `checkpoint_hash`, `observation_hash`), the content hashes of a ledger entry, a commit log, an Environment, an agent contract and a self-history record (`digest`, `prefixed`), a file's (`content_digest`, `stream_digest`) and the ledger chain's `GENESIS_PREV`; and the two proofs, `InclusionProof` and `GlobalInclusionProof`, which say *verified* or *invalid* and keep their audit path private (an audit path is an inner node, never shown). Pure, domain-tagged SHA-256, and **imports nothing of the package**, not even `GitRepo` (answer A): it takes plain values, so it can become a repository of its own. Which fields make a repository's identity is the adapter's (`GtsDocument.repo_leaf`, `GtsDocument.checked`), pinned by a field-set test. Pinned by golden vectors that CI runs on Linux, macOS and Windows; a released schema is immutable. Replaces `gts_integrity.py`, `global_integrity.py` and `inclusion_proof.py`. See *What a State's name is computed from*. |
+| `merkle/merkle_root.py` | 0 | `MerkleRoot`: the one class every hash goes through (MerkleRoot, owner 2026-10-27): the State's three levels (`integrity_schema = 1`: `repo_leaf_hash`, `gittree_root`, `state_hash`), the Omniscience register's hashes (`GLOBAL_SCHEMA = 1`: `os_state_hash`, `record_hash`, `leaf_digest`, `global_root`, `checkpoint_hash`, `observation_hash`), the content hashes of a ledger entry, a commit log, an Environment, an agent contract and a self-history record (`digest`, `prefixed`), a file's (`content_digest`, `stream_digest`) and the ledger chain's `GENESIS_PREV`; and the two proofs, `InclusionProof` and `GlobalInclusionProof`, which say *verified* or *invalid* and keep their audit path private (an audit path is an inner node, never shown). Pure, domain-tagged SHA-256, and **imports nothing of the package**, not even `GitRepo` (answer A): it takes plain values, so it can become a repository of its own. Which fields make a repository's identity is the adapter's (`GtsDocument.repo_leaf`, `GtsDocument.checked`), pinned by a field-set test. Pinned by golden vectors that CI runs on Linux, macOS and Windows; a released schema is immutable. Replaces `gts_integrity.py`, `global_integrity.py` and `inclusion_proof.py`. Specified in [MerkleCore.md](MerkleCore.md), which also holds the release root. |
 | `omniscience/omniscience_record.py` | 0 | `OmniscienceRecord`: one registration, what of it is committed (the preimage) and what is a claim, addressing or evidence; `H_OS_STATE`, the record hash that names its file, its global leaf, and its TOML table. Pure: it does not check that `os_id` is the id of `project`; `OperatingSpace` does. |
 | `omniscience/omniscience_observation.py` | 0 | `Observation`, `ObservationStatus`: one finding about one registered repository, how Git's words about a failed read are sorted into a status, and the observation's name (`CGS:OBSERVATION:v1`). Evidence beside the register, never a leaf. See *Appending to the register*. |
 | `omniscience/omniscience_completeness.py` | 0 | `CompletenessReport`: the latest finding per target and the verdict; `NOT_FOUND` is a warning, a permanent failure only when repeated for 7 days (`PERMANENT_AFTER`, `PERMANENT_AFTER_COUNT`). |
 | `omniscience/global_index.py` | 0 | `GlobalIndex`: the accepted records as ordered unique leaves, `H_GLOBAL`, and the checkpoint body and name. Reading and writing the `_global` branch is `GlobalCheckpoints`'. |
 | `omniscience/omniscience_repository.py` | 1 | `OmniscienceRepository`: the `.cgs` entry that mounts the shared private `omniscience` repository at `.omniscience` (writable only for a contributor), a project branch's branch of it, and the reserved `_global` branch. Runs no Git. |
 | `omniscience/omniscience_answer.py` | 0 | `Answer`, `OmniscienceStatus` (`verified`, `invalid`, `unavailable`, `unauthorized`, `not_registered`), `MemoryDetail` (`remote_unavailable`, `commit_unreachable`, `invalid_proof`, `ledger_corrupt`) and `Stop`: what every query answers with, as one flat table. See *Asking the register*. |
-| `tree/gts_document.py` | 0 | `.gts` runtime state-snapshot parsing/validation; the one builder of each repository's canonical leaf, which it hands to `MerkleRoot` (`merkle/merkle_root.py`). The State hash **names the State** (`.cgitsync/state/<hash>.gts`), so it holds only what the workspace *is*: tree-relative paths, refs, commits, who each repository is. No absolute path, no `source_cgs_path`, no toolchain version — those say where a tree was materialised or what observed it, and hashing them gave one tree two names on two machines. `document.integrity_schema` says which hash contract a document was written under. A stamped document without it predates schema 1, and one declaring a higher schema came from a newer build; both are refused by name (`UnsupportedSnapshotFormatError`) before any hash is computed — never recomputed under today's rules and reported as a false mismatch. See `.agent/.local/.localSpec/AdditionalSpecs.md`, *What a State's name is computed from*. |
+| `tree/gts_document.py` | 0 | `.gts` runtime state-snapshot parsing/validation; the one builder of each repository's canonical leaf, which it hands to `MerkleRoot` (`merkle/merkle_root.py`). The State hash **names the State** (`.cgitsync/state/<hash>.gts`), so it holds only what the workspace *is*: tree-relative paths, refs, commits, who each repository is. No absolute path, no `source_cgs_path`, no toolchain version — those say where a tree was materialised or what observed it, and hashing them gave one tree two names on two machines. `document.integrity_schema` says which hash contract a document was written under. A stamped document without it predates schema 1, and one declaring a higher schema came from a newer build; both are refused by name (`UnsupportedSnapshotFormatError`) before any hash is computed — never recomputed under today's rules and reported as a false mismatch. See [MerkleCore.md](MerkleCore.md) §2. |
 | `git_repo/git_runner.py` | 2 | Git subprocess wrapper — the sole `import subprocess` module, and the sole owner of how Git's output is decoded (`errors="replace"` at both wrappers; `_query_bytes` for callers that must search raw bytes) and of the environment Git runs in: `_non_interactive_git_env()` stops Git prompting for credentials *and* pins its message locale to English, because this project reads Git's prose and a translated message costs a non-English user the `--force-protocol` hint. Every question goes through `_query`/`_query_bytes`, so neither policy can be bypassed. `merge`/`fetch`/`mergetool` are operations; `can_merge_cleanly`/`branch_known`/`configured_merge_tool` are read-only questions that never touch a worktree, which is what lets a preflight ask about every repo before acting on any. `can_merge_cleanly` returns the conflicting paths, not a verdict, and counts a binary conflict — which prints no marker and is named on stderr — as a conflict. Read-only questions `is_repository_root`, `remote_head_branch`, `remote_holds_commit`; `checkout_commit` pins a clone. `checkout` and `checkout_commit` are also the one place a worktree file is removed for a checkout: when Git refuses over untracked files and every one it names holds the same content as Git would store it (the same blob id by `hash-object --path` and `rev-parse`, so a CRLF copy counts), they are set aside and the checkout retried, and a failed retry puts every one back; any other refusal is Git's, unchanged (improve-tuto: `bootstrap`'s root `.gitignore`, which a protected `main` never receives). |
 | `tree/git_runner.py` | 2 | The `GitRunner` cgitsync uses: the `git_repo/` runner with `error=GitSyncError` and `scratch=SystemClock.scratch_directory` filled in. No `subprocess` of its own. |
 | `git_repo/clone_guard.py` | 2 | `CloneGuard`: whether a directory `initialise` is about to delete and re-clone holds work that exists nowhere else: a dirty worktree, or commits no remote has. Read-only and worktree-free, so `orchestre.py` can ask about every pending repository before deleting any — a refusal leaves the whole tree on disk. Asks "which commits does no remote hold?", not "is this branch ahead of its upstream", so a detached `HEAD` on a pinned submodule commit does not block. Says nothing about whether a mount point is owned outright. A commit that a tag the remote also holds reaches counts as held (`RemoteTags`, TagPin T2); a local tag never pushed does not. |
@@ -661,6 +661,8 @@ human-readable summary.
 | `git_repo/git_crypt.py` | 2 | `GitCrypt`: git-crypt as Git shows it (EncryptedRepos). Reads the `filter` attribute of a path (`git check-attr`), whether the clone has `filter.git-crypt.clean` configured (`unlocked`) or not (`locked`), and the first bytes of a blob (`\0GITCRYPT`); `staged_plaintext` reads the index, `pushed_plaintext` every commit the upstream lacks (or no remote holds). The filter name is the one constant `GitCrypt.FILTER`. Never unlocks, never touches a key, never runs `git-crypt`, writes nothing; a git failure is never a refusal. |
 | `git_repo/project_alias.py` | 0 | `ProjectAlias` (AnonymousProject): the alias candidates of an anonymous project, from the digest of its real name and its mode (`"hash"`: six hex digits then `-1`, `-2`; `"sequence"`: `anonymous-1`, `anonymous-2`), the claim file name (`.cgitsync-alias`) and `looks_like_alias`, which `validate` uses to reserve those names. Pure; the digest is the `os_id`, computed where hashes are made (`OperatingSpace.id_of`). |
 | `tree/operations/` | 2 | A package, one class per operation family — `Preflight`, `BranchOperation`, `RestartOperation`, `CommitOperation`, `RemovalOperation`, `MergeOperation`, `MemoryMergeOperation`, `MergeTarget`, `VersionOperation`, `PushOperation`, `FetchOperation` and the `RepoOutcome` every write returns — each operation a static method; `tree/operations/__init__.py` re-exports every name it always exported (`merge_tree = MergeOperation.merge_tree`), so no caller changed. Leaf/parent-first Git operations over a `WorkingGitTree` + `GitRunner`. Preflight checks only the repositories the operation's `RepoScope` selects, and measures a private repo against its own declared branch. `MemoryMergeOperation` (`tree/operations/memory_merge.py`) is the one place that decides what a tree-wide `merge`, `merge --into`, `merge --resolve` and `pull --private` do to the memory and to a repository with no commit in common: the memory is **kept**, never merged file by file (its own side stays whole, the source becomes a second parent), and unrelated histories are refused by name (`UnrelatedHistoryMerge`); `memory merge` is the same operation with a chosen side. `VersionOperation` (`version.py`) is `version diagnose`, `init` and `bump`: it reads each repository's `pixi.toml`, installs a version with Pixi where there is none, and runs each modified repository's own `bump-version` task, from `[tasks]` or a `[feature.<f>.tasks]` (run with `-e <environment>` when the default environment lacks it; a script under a declared repository that is not checked out is `not mounted`) (Pixi's own bump only for plain SemVer nothing else copies), leaf first and the root last, checking the root moved by the level asked; refused in a USER tree before anything is read, it writes no State, no ledger entry and no commit, never passes a non-SemVer version to Pixi, and never versions another project's tool (`git_branch.foreign_tool`; `TreeVersion`). Every branch a tree-wide `merge`, `merge --into` or `merge --resolve` merges comes from `MergeOperation.merge_source_ref`, which asks `GitTreeBranches.target` and composes none itself, so a twin's memory and what it nests (`.self-history`) are named by the twin rule like in `checkout`, and the dry run and the merge cannot derive different names (`TwinMemoryMerge`). A memory whose target is behind its source fast-forwards (`tree_status(fast_forward=True)`; `pull --private` keeps its own side), one with commits of its own keeps its side whole. `MergeTarget` (`merge_target.py`) decides and words the refusals of `merge --into` about its target, and the memory that has no branch to follow the project on (`memory-cannot-follow`, refused before anything moves, unless it is already on the target or on its fallback base): a target typed with its remote's prefix (`origin/main`) is refused with the word to type, and a target only the remote holds is `no-local-target`, refused with the `git branch` command that creates it, never read as an unrelated history and never created by the command (`MergeIntoLocalTarget`). `merge_tree` checks the whole scope before merging any of it, so a conflict anywhere leaves nothing merged; `merge_tree_one_at_a_time` (`merge --resolve`) gives that up on purpose, stopping at the first conflict so a merge tool has a conflicted worktree to open. `merge_status` is the single place a repository's fate is decided, so the dry run and the merge cannot disagree. `add_tree`/`commit_tree`/`push_tree`/`remove_paths` return one `RepoOutcome` per repository visited — what changed, or why nothing did — so "nothing happened" is reportable rather than silent. `remove_paths` is the one scoped operation given its paths instead of sweeping for them, so its scope is a *filter*: a path owned by a repository outside the scope is refused by name, and nothing is removed anywhere. `close_branch` renames a branch to `git_branch.closed_branch_name`'s name, tree-wide leaf-first, never deletes, and refuses before touching any repository when the branch is the project's own default or any repository in scope is currently checked out on it (`assert_closeable`). `AncestorOperation` (`ancestors.py`) says what deleting a branch would lose, keeps it on `ancestors` with a keep-tree merge that only adds a commit, says whether a recorded relocation resolves, and deletes a closed branch only once nothing it holds can be lost. |
+| `tree/release_link.py` | 0 | `ReleaseLink` (MerkleRelease): the release table's two keys (`table`, `has_root`, `short`), the components of a release from `[[repo_state]]`-shaped rows (`components`, one collapse rule for a nested pin root, shared by `release freeze`, `OperatingSpace.release_root` and `PinVerifier`) and the lines saying why a root does not hold (`problems`). Reads no Git and no file; imports `merkle` only. The formulas, the nested-root rule and every text are `MerkleCore.md` §3 and §4. |
+| `orchestre/pin_verifier.py` | 3 | `PinVerifier` (MerkleRelease, F7): after a clone and before `READY`, checks each pin root's commits against the release root its tag carries, or the one the `.gts` recorded, refuses a mismatch by name, warns when a tag has no root, and sets `WorkingRepo.pinned_root`. One class, no force, writes no file. |
 | `tree/registry.py` | 2 | `RegistryTranslator`: translates `.cgs`/`.gts` documents to/from `WorkingGitTree`. **The `.gts` prevails over the `.cgs`** — a snapshot is the attested state, and a hand-edited `.cgs` must never be able to widen write access behind it. A pinned entry (`WorkingRepo.pinned_tag`) is written with `ref = tag:<name>`, `commit_sha` and `pinned_tag`, and no `default_branch`, `fallback_branch` or derived name; the `.gts` is schema `1.3` (TagPin F2). |
 | `tree/mount_guard.py` | 1 | `MountGuard`: which repository a mount names, its distance from the trunk, denial 1 (a different repository at a used path, applied by discovery), and the nested Parent a private repository belongs to (`owner`, `base`). Reads the registry only (IntegrityMount). |
 | `tree/mount_denial.py` | 2 | `MountDenial.deny`: denials 2 and 3 (a repository already held on the same branch; a `relative_path` already used), over what one discovery added, before any clone. Writes nothing; the client says each denial and logs `mount_denied`. |
@@ -1886,11 +1888,11 @@ second owner exception to "a removed documented flag is MAJOR").
   `GtsDocument.validate` and the registry loader) and `sync_state(raw) -> SyncState`;
   both refuse by name with `UnsupportedSnapshotFormatError`.
   `GtsDocument.CURRENT_SCHEMA_VERSION` is `SnapshotSchema.CURRENT`.
-- The `.gts` is `1.3` (`1.2` added branch drift, `1.3` the pinned tag of *Tagged entries (TagPin)*). `SnapshotSchema.CURRENT = "1.3"` and
+- The `.gts` is `1.4` (`1.2` added branch drift, `1.3` the pinned tag of *Tagged entries (TagPin)*, `1.4` the release root of a verified pin, `MerkleCore.md` §3.5). `SnapshotSchema.CURRENT = "1.4"` and
   `RegistryTranslator.to_gts_document` writes it as `document.schema_version`
   (outside the State's hash, as the whole `document` table is); a document
   with no such key is `1.1`. A `1.1` or `1.2` document loads unchanged. A document
-  whose `schema_version` is above `1.3`, or whose `sync_state` this build does
+  whose `schema_version` is above `1.4`, or whose `sync_state` this build does
   not know, raises `UnsupportedSnapshotFormatError` naming the version or
   the state and "written by a newer ComplexGitSync"; the bare `ValueError` of
   `SyncState(...)` in `registry.py` is gone. The integrity schema does not
@@ -2094,6 +2096,17 @@ under 2000, and **no directory split**. It still needs, from the owner, `loc` 15
 
 A lane never raises a baseline: it reports the measured number, and the lead asks the owner before the merge.
 
+### F7. A pin is verified against the release root (MerkleRelease, 9.5.0)
+
+`orchestre/pin_verifier.py` (`PinVerifier`, ring 3, one class, no force, writes no file) runs after the clones and before the
+tree is `READY`, from `initialise_cgs_document`, `clone_cgs` and `_clone_gts`. For each pin root, deepest first, it reads the root
+repository's annotated tag body (`GitRunner.tag_records`, `ReleaseCommands.parse_release`) and asks `ReleaseLink.problems` whether
+the commits held hash to its `release_root`, seeded by the pinned project's own name. A tag with no root installs with the
+unverified warning; a mismatch refuses by name. A verified pin root gets `WorkingRepo.pinned_root`, which `registry.py` writes
+beside `pinned_tag` (schema `1.4`) and which is not hashed; a second `bootstrap` from that `.gts` checks the commits the tag peels
+to against the recorded root and ignores the body's. A clone at a tag brings its annotated tag object (proven by a test), so no
+`fetch_tags` is needed. The rule, the nested-root collapse and every text are `MerkleCore.md` §3 and §4.
+
 ## Dead branches (BranchProtection M5)
 
 `tree/branch_findings.py` (`BranchWatch`, `BranchFinding`) finds a project branch that ended outside
@@ -2272,101 +2285,13 @@ State says *what* a workspace held, an entry in the ledger says *when* it
 was seen and by what. Being seen twice is two entries pointing at one
 name, which is why nothing counts occurrences in a file name any more.
 
-### Three levels: repository, tree, State
+### The hashes, the levels and the proofs moved to `MerkleCore.md`
 
-The name is built in three levels, so a mismatch can say *which*
-repository changed instead of only "this State is wrong"
-(`merkle/merkle_root.py`; `document.integrity_schema = 1`):
-
-```
-H_REPO    = SHA256( b"CGS:REPO:v1\x00"  || canonical_json(repo_leaf) )        -> repo_state[i].repo_hash
-H_NODE    = SHA256( b"CGS:NODE:v1\x00"  || raw(H_LEFT) || raw(H_RIGHT) )
-H_STATE   = SHA256( b"CGS:STATE:v1\x00" || canonical_json(state_payload) )    -> document.snapshot_hash
-```
-
-- **The leaf** is each repository's identity fields, the left column of the
-  table below. `relative_path` is POSIX (`.` for the root) on every
-  platform.
-- **The tree** (`[tree_integrity].merkle_root`) is RFC 9162 §2.1.1 over the
-  leaves ordered by `relative_path` as UTF-8 bytes: split at the largest
-  power of two below N, no leaf ever duplicated. A duplicate
-  `relative_path` is invalid, never a tie broken by name. One repository is
-  its own root; an empty tree has the RFC's empty root, SHA-256 of the
-  empty string, and is allowed only while the tree is not `READY` (the
-  default workspace) — owner, 2026-10-08.
-- **The State payload** is `project.name`, `tree_state`, the freeze
-  manifest and `gittree_root` as a hex string. `repo_state` contributes only
-  through the root.
-
-`verify check` recomputes bottom-up and reports every level that disagrees:
-`REPO_HASH_MISMATCH` naming the repository's path, `GITTREE_ROOT_MISMATCH`,
-then `STATE_DIGEST_MISMATCH` against the State's own name. The stored
-`repo_hash` and `merkle_root` are checkpoints; their authority comes from
-recomputation and, in the end, from the State's name in the ledger, so an
-edit that rewrites them too still fails on the name. This is
-tamper-evidence inside the CGS model, not an external trust anchor: whoever
-controls a whole memory can recompute a consistent chain from a new
-genesis. Checking `commit_sha` against the live working tree is I/O and
-stays in Ring 1 and above.
-
-**A released integrity schema is immutable.** Any change to what is hashed
-or how is `integrity_schema = 2`, with schema 1 still verifiable. Schema 1
-replaced three earlier, flat canonicalisations with no compatibility path,
-before any release: a stamped snapshot without `integrity_schema` is
-refused with a pointer to `memory reboot`, which opens a new genesis.
-Reboot is the one reader of such a State: it takes the repositories it
-held and sets every recorded hash aside (`GtsDocument.unmeasured`), then
-writes a fresh schema-1 State in its place.
-
-**A reader that meets a version it does not know refuses by name, before
-computing anything.** This is the general rule every stored format in this
-project follows, not a `.gts`-specific one: a document declares its own
-version, and a build encountering a *higher* one than it understands must
-say so and stop, rather than apply its own rules to a payload it was never
-designed for. Applying today's hash rules to a document written
-under tomorrow's produces a hash that is simply wrong — not close, not a
-useful approximation — and a wrong hash next to a mismatch check reads as
-*corrupt*, which is the worst possible answer, because it is not true and
-it invites deleting the one thing that was fine. This is exactly what
-happened once, self-hosted (`SnapshotVersionGuard`,
-`.agent/.local/.dev/DevTickets/archive/20260918_SnapshotVersionGuard_DevPlanTicket.md`):
-`checkout main` wrote a version-2 State and, in the same run, swapped this
-editable checkout's own code to a build that only understood version 1 —
-which then recomputed the hash the old way, got a different digest, and
-reported a perfectly good snapshot as corrupt. `GtsDocument` now raises
-`UnsupportedSnapshotFormatError` — a `ConfigValidationError` subclass the
-CLI maps to exit `2` unconditionally, even under `validate` — the moment a
-document's declared `integrity_schema` exceeds the one this build knows,
-before any hash is computed.
-
-RFC 9162 (Certificate Transparency 2.0) obsoletes RFC 6962 and keeps its
-Merkle tree hash unchanged: the same split, the same empty root, the same
-audit path. Its version-2 changes concern a log (its data formats, signed
-tree heads, hash-algorithm agility), not the tree, and this tree replaces the
-RFC's `0x00`/`0x01` prefixes with CGS domain tags anyway, so schema 1 is
-unchanged (owner's short ticket `RFC6962-obsolete`, 2026-10-21). Older text
-and the golden vectors' generator cite RFC 6962; they mean the same tree.
-
-### Proving one repository is in a tree
-
-An **inclusion proof** (`merkle/merkle_root.py`, `InclusionProof`) shows that one
-repository's leaf is in a GitTree without showing the other leaves, which may
-be private. It is the RFC 9162 audit path: the leaf's index in
-`relative_path` order, the tree size, the sibling subtree roots from the
-leaf up, as hex, the root it was made against and `schema = 1`. Every digest
-in it comes from `MerkleRoot` (`repo_leaf_hash`, the inner-node hash, and
-the root over a sub-range cut where the root cuts), so no schema-1
-digest moves and there is no second hash implementation. It is checked
-(RFC 9162 §2.1.3.2) against a trusted root **and** that root's tree size: the
-path alone does not fix the size (leaf 3 walks the same path in a tree of 5
-and of 6), so the size is trusted with the root, as a `.gts` or a register
-record carries both. `verify` answers `False` for a proof whose fields were altered or are not hex; it never raises. **The path is private** (owner, 2026-10-27, Minimalism D3): it is an inner node of the tree, so a proof has no accessor for it, no `to_dict` or `from_dict`, and `summary()` shows only the schema, the leaf's index, the tree size and the root. A caller learns *verified* or *invalid*.
-Only the GitTree level is proved: `H_GITTREE` to `H_STATE` is one hash,
-carried by the record that holds the proof (InclusionProofs D1, D2, owner,
-2026-10-21). `OperatingSpace.inclusion_proof(repo_id)` makes one from the
-tree, with the leaves `gittree_root` uses. It is private: no client method or
-command uses it. The proof a user receives is the global one, of a registration
-in the register's index (*Asking the register*).
+The three levels (`H_REPO`, `H_GITTREE`, `H_STATE`, `integrity_schema` 1 and 2), the inclusion proof, the rule that a
+released integrity schema is immutable, and the rule that a reader meeting a higher version refuses by name are
+specified in [MerkleCore.md](MerkleCore.md) §2, word for word as they stood here (MerkleRelease M0, 2026-12-05). So are the
+release root and its link to a tag `<project>-M.m.p`, which are new there. This section keeps what sits beside the
+hash: what is identity and what is metadata, and the files next to a State.
 
 ### Identity, or metadata
 
@@ -2993,7 +2918,7 @@ contradicting the chain around it.
 history *did* hold; only the clock that stamped it did not, and the two
 send a reader to look at completely different things. Calling an intact
 chain corrupt is the specific false alarm this project has already paid
-for once — see *What a State's name is computed from*, where a perfectly
+for once — see [MerkleCore.md](MerkleCore.md) §2, where a perfectly
 good snapshot was reported as corrupt and the note that this "is the worst
 possible answer, because it is not true and it invites deleting the one
 thing that was fine". It still exits `1`: the history holds, but something
