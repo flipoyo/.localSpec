@@ -636,10 +636,10 @@ human-readable summary.
 | `tree/environment_spec.py` | 0 | Pure Environment record/Drift values and canonical digest, plus `.cgs` requirements and validation: `environment_root`, tools, compilers, system libraries, services, and extra manifest patterns. |
 | `git_repo/git_repo.py` | 0 | Canonical repository identity, provider registry, remote URL construction, per-repository runtime state. Owns `RepoScope`: which repositories a tree-wide command may write. `private` = a repository that configures the project rather than being it, read-only unless the entry adds `writable = true`; `--private` targets the writable ones. Scope reads the *effective* flags — `git_tree.propagate_privacy` pushes a parent's privacy onto everything nested inside it. |
 | `git_repo/provider.py` | 0 | **Which command-line tool creates a repository on which host, and with what arguments.** Runs nothing: `git_runner.run_tool` does that, for the same reason `tree/toolchain.py` asks it for a version. Holds no credential, reads none and sends none — `gh`, `glab` and `tea` each keep their own, under their own `auth login`. The owner or group comes from `parse_repo_id` and from nowhere else. |
-| `git_repo/git_branch.py` | 0 | The only implementation of the `.cgs` branch fallback chain (target: `default_branch` → `project.default_branch` → `DEFAULT_BRANCH`; fallback: `fallback_branch` → `DEFAULT_BRANCH`, or for a private/local entry its own `default_branch`) and of the privacy rule — including the private/local naming rule (`private_local_branch`): `<project name>` on `main`, `<project name>_<branch>` otherwise, used by a private/local repository and, for every branch but `main`, by a shared one (SharedMainBranch: a shared repository's `main` is its own), and for a twin tree's memory `ComplexGitSync_<project name>[_<branch>]` (`twin=True`, read back by `is_twin_branch`). Its separator constant never leaves this module, and `structural_name_problem` refuses a new project or branch name holding it. Also owns the closed-branch naming rule: `closed_branch_name` (`closed/<branch>`, a `/` that can never collide with `private_local_branch`'s `_`) and `closeable` (false for the project's own default branch and for `ANCESTORS_BRANCH`, the permanent branch that keeps what closed branches alone held). Ring 0 — pure, offline; a resolver, not a registry: it holds no tree and no privacy state (`tree/git_tree_branch.py` holds the tree's branch state and asks this module for every rule). Do not write a second copy of that chain anywhere. |
+| `git_repo/git_branch.py` | 0 | The only implementation of the `.cgs` branch fallback chain (target: `default_branch` → `project.default_branch` → `DEFAULT_BRANCH`; fallback: `fallback_branch` → `DEFAULT_BRANCH`, or for a private/local entry its own `default_branch`) and of the privacy rule — including the private/local naming rule (`private_local_branch`): `<project name>` on `main`, `<project name>_<branch>` otherwise, used by a private/local repository and, for every branch but `main`, by a shared one (SharedMainBranch: a shared repository's `main` is its own), and for a twin tree's memory `ComplexGitSync_<project name>[_<branch>]` (`twin=True`, read back by `is_twin_branch`). Its separator constant never leaves this module, and `structural_name_problem` refuses a new project or branch name holding it. Also owns the closed-branch naming rule: `closed_branch_name` (`closed/<branch>`, a `/` that can never collide with `private_local_branch`'s `_`) and `closeable` (false for the project's own default branch and for `ANCESTORS_BRANCH`, the permanent branch that keeps what closed branches alone held). Ring 0 — pure, offline; a resolver, not a registry: it holds no tree and no privacy state (`tree/git_tree_branch.py` holds the tree's branch state and asks this module for every rule). Do not write a second copy of that chain anywhere. `targets_tag(entry)` is the one predicate for a pinned entry (`bool(entry.pinned_tag)`); `resolve_propagated_ref` returns the tag for it before any branch rule (TagPin F1). |
 | `tree/git_tree_branch.py` | 2 | The tree's branch *state*, where `git_repo/git_branch.py` owns the *rule*: which branch the tree is on (the root's — printed by `status` as `cgitsync_branch`), which branch each repository targets when the tree moves, which branch it is actually on, and where those two disagree. Also owns `tree_project_name`. It restates no rule — every answer comes from `git_repo/git_branch.py` — and it is the only place that reads the root's branch to speak for the tree. An instance caches what Git said, so build a new one after a checkout or a pull. `declare_targets()` gives a not-yet-cloned private/local repository its computed branch at load. `memory` is the tree's own `.cgitsync/.memory` entry, and `settle_memory_twin()` reads back from the branch it is on whether the tree is a twin (`WorkingGitTree.memory_twin`). `project_branches()` lists the project's own branches — the root's, local and on origin — with the repositories that hold or lack each (`branch --list`). |
 | `git_repo/branch_spelling.py` | 0 | `BranchSpelling` (CheckoutBareTip CD3): whether a branch name nothing holds is a misspelling of one the tree has. Pure. A name is close to another at two edits, one for a name of five characters or fewer, a swap of two neighbouring letters counting as one; case is ignored, only the tree's own `<owner>_` prefixes (its project, `ComplexGitSync` for a twin's memory, a nested Parent) are stripped from the known names, so a legacy `release_1` keeps its underscore, and two names that differ only in digits are numbered siblings, never a slip. `held` says a known branch, derived or bare, is the name as a user types it. |
-| `tree/entry_tag.py` | 2 | `EntryTag` (PinToolVersion P1): which entries of a `.cgs` type a `tag` they may not. Only the document's root keeps one; every other entry, private or not, is refused by name, with the form that works (a release branch nobody moves as `default_branch`, with `private = true`). Called by `CgsDocument.validate`, so `validate`, `bootstrap`, `initialise` and `pull <spec>.cgs` all refuse before any clone. Reads a `.cgs` only; the `.gts`, `release freeze` and `release load` are untouched. |
+| `tree/entry_tag.py` | 2 | `EntryTag` (PinToolVersion P1, lifted by TagPin T5): once refused a `tag` on an entry other than the root; `problems` now always returns `[]` and the class stays only as `CgsDocument.validate`'s call. A `tag` is valid on every entry: a fixed, detached pin that `checkout` and `fetch` never move. What a pin is, what the `.gts` records for it and how a nested project's tag is inherited: *Tagged entries (TagPin)*. |
 | `tree/old_main_line.py` | 2 | `OldMainLine` (SharedMainBranch S5): the shared repositories that still hold a local branch named after the project, the old line of `main`, with commits their `main` lacks. It says so, with the `git` command that merges it, and touches nothing. `status` prints it. |
 | `tree/branch_clash.py` | 2 | `BranchClash` (SharedMainBranch SD3): a nested `.cgs` that declares a repository the tree already holds with a different typed `default_branch` is refused by name, naming both files, before anything is cloned. Called by discovery. |
 | `tree/operations/new_branch.py` | 2 | `NewBranch` (CheckoutBareTip): where a branch the tree creates begins, and the check of its name. `start` creates one repository's branch: a branch the clone knows from its remote is that branch (CheckoutForkGuard), and a derived `<project>_<branch>` it lacks begins at the tip of the bare `<branch>` it holds, locally or on its remote, with no upstream, and is returned as a `Start` so `checkout` and `branch create` say so (`branch_started_at_bare_tip` in the run log, a warning to the caller); else at `HEAD`. `refuse_misspelt` refuses, before anything moves, a name no repository holds that `BranchSpelling` finds close to one the tree does, after one fetch of each repository for the refs a fresh install lacks. `branch create` never runs it: it is how a new name is made on purpose. |
@@ -655,12 +655,13 @@ human-readable summary.
 | `tree/gts_document.py` | 0 | `.gts` runtime state-snapshot parsing/validation; the one builder of each repository's canonical leaf, which it hands to `MerkleRoot` (`merkle/merkle_root.py`). The State hash **names the State** (`.cgitsync/state/<hash>.gts`), so it holds only what the workspace *is*: tree-relative paths, refs, commits, who each repository is. No absolute path, no `source_cgs_path`, no toolchain version — those say where a tree was materialised or what observed it, and hashing them gave one tree two names on two machines. `document.integrity_schema` says which hash contract a document was written under. A stamped document without it predates schema 1, and one declaring a higher schema came from a newer build; both are refused by name (`UnsupportedSnapshotFormatError`) before any hash is computed — never recomputed under today's rules and reported as a false mismatch. See `.agent/.local/.localSpec/AdditionalSpecs.md`, *What a State's name is computed from*. |
 | `git_repo/git_runner.py` | 2 | Git subprocess wrapper — the sole `import subprocess` module, and the sole owner of how Git's output is decoded (`errors="replace"` at both wrappers; `_query_bytes` for callers that must search raw bytes) and of the environment Git runs in: `_non_interactive_git_env()` stops Git prompting for credentials *and* pins its message locale to English, because this project reads Git's prose and a translated message costs a non-English user the `--force-protocol` hint. Every question goes through `_query`/`_query_bytes`, so neither policy can be bypassed. `merge`/`fetch`/`mergetool` are operations; `can_merge_cleanly`/`branch_known`/`configured_merge_tool` are read-only questions that never touch a worktree, which is what lets a preflight ask about every repo before acting on any. `can_merge_cleanly` returns the conflicting paths, not a verdict, and counts a binary conflict — which prints no marker and is named on stderr — as a conflict. Read-only questions `is_repository_root`, `remote_head_branch`, `remote_holds_commit`; `checkout_commit` pins a clone. `checkout` and `checkout_commit` are also the one place a worktree file is removed for a checkout: when Git refuses over untracked files and every one it names holds the same content as Git would store it (the same blob id by `hash-object --path` and `rev-parse`, so a CRLF copy counts), they are set aside and the checkout retried, and a failed retry puts every one back; any other refusal is Git's, unchanged (improve-tuto: `bootstrap`'s root `.gitignore`, which a protected `main` never receives). |
 | `tree/git_runner.py` | 2 | The `GitRunner` cgitsync uses: the `git_repo/` runner with `error=GitSyncError` and `scratch=SystemClock.scratch_directory` filled in. No `subprocess` of its own. |
-| `git_repo/clone_guard.py` | 2 | `CloneGuard`: whether a directory `initialise` is about to delete and re-clone holds work that exists nowhere else: a dirty worktree, or commits no remote has. Read-only and worktree-free, so `orchestre.py` can ask about every pending repository before deleting any — a refusal leaves the whole tree on disk. Asks "which commits does no remote hold?", not "is this branch ahead of its upstream", so a detached `HEAD` on a pinned submodule commit does not block. Says nothing about whether a mount point is owned outright. |
+| `git_repo/clone_guard.py` | 2 | `CloneGuard`: whether a directory `initialise` is about to delete and re-clone holds work that exists nowhere else: a dirty worktree, or commits no remote has. Read-only and worktree-free, so `orchestre.py` can ask about every pending repository before deleting any — a refusal leaves the whole tree on disk. Asks "which commits does no remote hold?", not "is this branch ahead of its upstream", so a detached `HEAD` on a pinned submodule commit does not block. Says nothing about whether a mount point is owned outright. A commit that a tag the remote also holds reaches counts as held (`RemoteTags`, TagPin T2); a local tag never pushed does not. |
+| `git_repo/remote_tags.py` | 1 | `RemoteTags` (TagPin F4): `refs(runner, repo_path, remote)` returns the `refs/tags/<name>` of each local tag the remote holds under the same name and object id (`ls-remote --tags` against `for-each-ref`, read through `runner._query`); `[]` when the remote cannot be asked. `GitRunner.local_only_commit_count` passes it to `rev-list --not`, so `CloneGuard` and `commits_force_pull_would_drop` count a commit held by a pushed tag as published. Read-only; it never imports the runner. |
 | `git_repo/same_name_remote.py` | 2 | `SameNameRemote`: the remote branch of the same name, which stands in for an upstream a branch does not name. A local branch with no upstream next to `<remote>/<branch>` is measured against it by `status` (`UPSTREAM_BRANCH` shows `(same name)`), refused by `push` when behind or diverged — naming `cgitsync pull`, or the `git -C <path> merge` to run — and made to track it by `checkout` and `pull`; `no-upstream` is said only when the remote holds no such branch. Reads refs the clone already holds (`fetch` refreshes them), writes only `branch.<b>.remote`/`merge`, moves no commit. |
 | `git_repo/git_crypt.py` | 2 | `GitCrypt`: git-crypt as Git shows it (EncryptedRepos). Reads the `filter` attribute of a path (`git check-attr`), whether the clone has `filter.git-crypt.clean` configured (`unlocked`) or not (`locked`), and the first bytes of a blob (`\0GITCRYPT`); `staged_plaintext` reads the index, `pushed_plaintext` every commit the upstream lacks (or no remote holds). The filter name is the one constant `GitCrypt.FILTER`. Never unlocks, never touches a key, never runs `git-crypt`, writes nothing; a git failure is never a refusal. |
 | `git_repo/project_alias.py` | 0 | `ProjectAlias` (AnonymousProject): the alias candidates of an anonymous project, from the digest of its real name and its mode (`"hash"`: six hex digits then `-1`, `-2`; `"sequence"`: `anonymous-1`, `anonymous-2`), the claim file name (`.cgitsync-alias`) and `looks_like_alias`, which `validate` uses to reserve those names. Pure; the digest is the `os_id`, computed where hashes are made (`OperatingSpace.id_of`). |
 | `tree/operations/` | 2 | A package, one class per operation family — `Preflight`, `BranchOperation`, `RestartOperation`, `CommitOperation`, `RemovalOperation`, `MergeOperation`, `MemoryMergeOperation`, `MergeTarget`, `VersionOperation`, `PushOperation`, `FetchOperation` and the `RepoOutcome` every write returns — each operation a static method; `tree/operations/__init__.py` re-exports every name it always exported (`merge_tree = MergeOperation.merge_tree`), so no caller changed. Leaf/parent-first Git operations over a `WorkingGitTree` + `GitRunner`. Preflight checks only the repositories the operation's `RepoScope` selects, and measures a private repo against its own declared branch. `MemoryMergeOperation` (`tree/operations/memory_merge.py`) is the one place that decides what a tree-wide `merge`, `merge --into`, `merge --resolve` and `pull --private` do to the memory and to a repository with no commit in common: the memory is **kept**, never merged file by file (its own side stays whole, the source becomes a second parent), and unrelated histories are refused by name (`UnrelatedHistoryMerge`); `memory merge` is the same operation with a chosen side. `VersionOperation` (`version.py`) is `version diagnose`, `init` and `bump`: it reads each repository's `pixi.toml`, installs a version with Pixi where there is none, and runs each modified repository's own `bump-version` task, from `[tasks]` or a `[feature.<f>.tasks]` (run with `-e <environment>` when the default environment lacks it; a script under a declared repository that is not checked out is `not mounted`) (Pixi's own bump only for plain SemVer nothing else copies), leaf first and the root last, checking the root moved by the level asked; refused in a USER tree before anything is read, it writes no State, no ledger entry and no commit, never passes a non-SemVer version to Pixi, and never versions another project's tool (`git_branch.foreign_tool`; `TreeVersion`). Every branch a tree-wide `merge`, `merge --into` or `merge --resolve` merges comes from `MergeOperation.merge_source_ref`, which asks `GitTreeBranches.target` and composes none itself, so a twin's memory and what it nests (`.self-history`) are named by the twin rule like in `checkout`, and the dry run and the merge cannot derive different names (`TwinMemoryMerge`). A memory whose target is behind its source fast-forwards (`tree_status(fast_forward=True)`; `pull --private` keeps its own side), one with commits of its own keeps its side whole. `MergeTarget` (`merge_target.py`) decides and words the refusals of `merge --into` about its target, and the memory that has no branch to follow the project on (`memory-cannot-follow`, refused before anything moves, unless it is already on the target or on its fallback base): a target typed with its remote's prefix (`origin/main`) is refused with the word to type, and a target only the remote holds is `no-local-target`, refused with the `git branch` command that creates it, never read as an unrelated history and never created by the command (`MergeIntoLocalTarget`). `merge_tree` checks the whole scope before merging any of it, so a conflict anywhere leaves nothing merged; `merge_tree_one_at_a_time` (`merge --resolve`) gives that up on purpose, stopping at the first conflict so a merge tool has a conflicted worktree to open. `merge_status` is the single place a repository's fate is decided, so the dry run and the merge cannot disagree. `add_tree`/`commit_tree`/`push_tree`/`remove_paths` return one `RepoOutcome` per repository visited — what changed, or why nothing did — so "nothing happened" is reportable rather than silent. `remove_paths` is the one scoped operation given its paths instead of sweeping for them, so its scope is a *filter*: a path owned by a repository outside the scope is refused by name, and nothing is removed anywhere. `close_branch` renames a branch to `git_branch.closed_branch_name`'s name, tree-wide leaf-first, never deletes, and refuses before touching any repository when the branch is the project's own default or any repository in scope is currently checked out on it (`assert_closeable`). `AncestorOperation` (`ancestors.py`) says what deleting a branch would lose, keeps it on `ancestors` with a keep-tree merge that only adds a commit, says whether a recorded relocation resolves, and deletes a closed branch only once nothing it holds can be lost. |
-| `tree/registry.py` | 2 | `RegistryTranslator`: translates `.cgs`/`.gts` documents to/from `WorkingGitTree`. **The `.gts` prevails over the `.cgs`** — a snapshot is the attested state, and a hand-edited `.cgs` must never be able to widen write access behind it. |
+| `tree/registry.py` | 2 | `RegistryTranslator`: translates `.cgs`/`.gts` documents to/from `WorkingGitTree`. **The `.gts` prevails over the `.cgs`** — a snapshot is the attested state, and a hand-edited `.cgs` must never be able to widen write access behind it. A pinned entry (`WorkingRepo.pinned_tag`) is written with `ref = tag:<name>`, `commit_sha` and `pinned_tag`, and no `default_branch`, `fallback_branch` or derived name; the `.gts` is schema `1.3` (TagPin F2). |
 | `tree/mount_guard.py` | 1 | `MountGuard`: which repository a mount names, its distance from the trunk, denial 1 (a different repository at a used path, applied by discovery), and the nested Parent a private repository belongs to (`owner`, `base`). Reads the registry only (IntegrityMount). |
 | `tree/mount_denial.py` | 2 | `MountDenial.deny`: denials 2 and 3 (a repository already held on the same branch; a `relative_path` already used), over what one discovery added, before any clone. Writes nothing; the client says each denial and logs `mount_denied`. |
 | `tree/autofix/` | 2 | Diagnoses and repairs a git situation, starting from the error `cgitsync` already produced (`cgitsync autofix`, `ComplexGitSyncClient.autofix`). **Its purpose is easing the merge procedure, and it rewrites nothing**: it repairs only by adding a commit, never by amending, rebasing or force-pushing (`AdditionalSpecs.md`, *The hard prohibitions*). When a merge error comes from a bad commit message, it names the commit and the rule it breaks and proposes ways to extract the message intact (`git show -s --format=%B <sha>`), and does nothing else. One `repair_*.py` module per repair purpose, each with its own class implementing `base.Repair` (`matches`/`repair`) — growth is one new module and one line in `repair_from_cli.FromCliRepair._REGISTRY`, never a branch inside an existing class, so the package does not become a melting pot as incidents accumulate. `repair_from_cli.py` is the dispatcher `cgitsync autofix` calls: `find_last_error` reads the most recent `.cgitsync/logs/*.log`'s failing command, so a caller never has to retype what just failed. `repair_divergent_user.py` is the first repair — a private repository whose branch diverged because two machines each wrote to it independently, where the content has a sequencing invariant a plain merge cannot see (`.memory`'s hash-chained `lgr/`, per `base.CHAIN_SHAPED_REPOS`); it re-sequences both sides' new entries in `recorded_at` order and verifies the result before ever committing, refusing outright rather than guessing if the two sides are not disjoint. `repair_merge_conflict.py` is the second, and the one that only ever *diagnoses*: a tree-wide merge that refused, re-checked against Git (`can_merge_cleanly`, read-only) rather than trusted from the log line, then reported with the repositories, the paths and the `merge --resolve` that opens them. It resolves nothing on purpose — which side of a content conflict is right is a person's call — and that is still the whole gain, because the answer it replaces was "no failing command found in the run log". `repair_commit_message.py` is the third, and the first with a second source of trouble: `Situation` carries a `commit`, a `commit_message` and the tree's `CommitMessagePolicy` beside `source_error`, and `FromCliRepair.inspect_tip_commits` fills them when the log holds no failing command, reading the tip commit of each writable repository through `GitRunner.tip_commit`. It judges only a commit authored under the repository's own `user.email`, reports a message that breaks `CommitMessagePolicy` or shows suspected shell damage (two spaces in a row, a space before punctuation that is followed by whitespace, so a dotted name like `.cgs` is not flagged; every writable repository is judged, private mounts included, against the root's project prefix), gives the commands that extract the message intact, and writes nothing. A peer of `operations.py`, not part of `tree/memory/`: it orchestrates `git_repo/git_runner.py` for the Git half and `tree/memory/` for the chain half, and — like every module here — never imports `subprocess` itself. |
@@ -689,7 +690,7 @@ human-readable summary.
 | `cli/` | 4 | Argument/prompt collection only, including `exit_codes.py`; delegates all semantics downstream. `_shared.py` holds cross-command helpers; `minimalist.py`, `expert.py`, `configuration.py`, and `environment.py` own command groups; `memory_prompt.py` owns `memory setup` and the terminal-only offer after a recording command; `memory_asof.py` owns `memory as-of`; `branch_command.py` and `fetch_command.py` handle `branch` and `fetch`, registered from `expert.py`; `help_text.py` holds every help sentence and example, and `help_format.py` lays the help out and owns `cgitsync help [--all]` — help text is never added to a command module; `suggest.py` offers typo hints without rewriting arguments; `__init__.py` assembles the parser. `unlock.py` registers `unlock` (clears a stale workspace lock; loads no tree) and is listed under the Expert heading of `cgitsync help`; `omniscience_command.py` registers the `omniscience` group (`mount`, `record`, `register`, `observe`, and the nine query subcommands `get`, `branches`, `history`, `state`, `proof`, `verify`, `status`, `report`, `memory`, each with `--json`). `cgshome_guard.py` (`CgshomeGuard`) is the one thing here that decides rather than collects, because only the CLI knows where `CGSHOME` came from: a writing command (`WRITING_COMMANDS`, the client's `WRITING_METHODS` as the CLI spells them) is refused when `$CGSHOME` alone chose the workspace and the current directory is not inside it; `--search-dir`, an explicit snapshot and `unset CGSHOME` are never refused, and the Python API is unchanged. |
 | `cli/encryption_notice.py` | 4 | After `bootstrap` or `initialise`, one line on stderr naming the repositories that are encrypted and locked (EncryptedRepos E2). `orchestre/status_crypt.py` is the `CRYPT` column of `status` as text, added only when a repository is encrypted, so the table of a tree with none is unchanged. |
 | `orchestre/anonymous_install.py` | 3 | `AnonymousInstall`: the one place a `.cgs` becomes a tree (`registry`), so an anonymous project is named by its alias; `resolve` picks the first alias that is free or this project's in every shared (private, writable) remote, by `ls-remote` and one shallow fetch into a scratch directory, and `label` is what a shared register may call the workspace. `bootstrap`/`initialise` resolve; a plain load takes the first candidate. The tree's real root names stay in memory (they are its address) and `RegistryTranslator` writes the alias in a State; `GitTree.anonymous` and `claim` are recorded in the State's `[project]`, with `root_absolute_path` as `$CGSTREE` and no `source_cgs_path`. `orchestre/anonymise.py` (`Anonymise`, `cli/anonymise_command.py`) is the migration: alias branches at the same commits with their claim, pushed; old ones deleted only on `--delete-old` and a confirmation per branch. |
-| `orchestre/running_install.py` | 3 | `RunningInstall` (NestedInstall N1): a declared entry that holds the running ComplexGitSync, found by the package's own directory lying inside the entry's destination, is adopted by `initialise` and never deleted, re-cloned or moved. `adopt` takes the entries `_clone_pending` is about to clone and returns the rest: it checks the clone's `origin` against the declared repository by `owner/repo` (`tail`, however it is spelled), refuses a different one by name before anything is deleted, records its branch, commit and state like a clone would, logs `running_installation_adopted`, and warns with the `git checkout` line when its branch is not the one the tree derives. It writes nothing to the disk. |
+| `orchestre/running_install.py` | 3 | `RunningInstall` (NestedInstall N1): a declared entry that holds the running ComplexGitSync, found by the package's own directory lying inside the entry's destination, is adopted by `initialise` and never deleted, re-cloned or moved. `adopt` takes the entries `_clone_pending` is about to clone and returns the rest: it checks the clone's `origin` against the declared repository by `owner/repo` (`tail`, however it is spelled), refuses a different one by name before anything is deleted, records its branch, commit and state like a clone would, logs `running_installation_adopted`, and warns with the `git checkout` line when its branch is not the one the tree derives. It writes nothing to the disk. An entry pinned to a tag (`targets_tag`) is measured by commit: on target when HEAD is the commit `entry.pinned_tag` peels to (READY), otherwise FALLBACK_READY with `git checkout <tag>` in the warning (TagPin T4). |
 
 ### Stray repository guard, the frozen interface
 
@@ -1356,7 +1357,7 @@ not required.
 `.gts` snapshots are canonical workspace checkpoints with deterministic hashing.
 
 - `document.format_version` tracks the broad `.gts` compatibility family (`1.0` today).
-- `document.schema_version` identifies the concrete `.gts` field-level contract (current: `1.1`) used by validation and canonical hashing logic.
+- `document.schema_version` identifies the concrete `.gts` field-level contract (current: `1.3`; `1.1` is a document without the key) used by validation and canonical hashing logic.
 - `document.hash_algorithm` is `sha256`.
 - `document.integrity_schema` is the hash contract (current: `1`);
   `document.snapshot_hash` is the State hash over `project`, `tree_state`,
@@ -1880,16 +1881,16 @@ second owner exception to "a removed documented flag is MAJOR").
     `merge`, `merge_into`, `tag` and `freeze_release`; `add` and `status` do
     not. `status` calls `nodes` and `mark`.
 - `SnapshotSchema` (`tree/snapshot_schema.py`) is the one reader of the schema
-  number and of a stored sync state: `CURRENT = "1.2"`, `UNVERSIONED = "1.1"` (a
+  number and of a stored sync state: `CURRENT = "1.3"`, `UNVERSIONED = "1.1"` (a
   document without the key), `check(document) -> None` (called by
   `GtsDocument.validate` and the registry loader) and `sync_state(raw) -> SyncState`;
   both refuse by name with `UnsupportedSnapshotFormatError`.
   `GtsDocument.CURRENT_SCHEMA_VERSION` is `SnapshotSchema.CURRENT`.
-- The `.gts` is `1.2`. `SnapshotSchema.CURRENT = "1.2"` and
+- The `.gts` is `1.3` (`1.2` added branch drift, `1.3` the pinned tag of *Tagged entries (TagPin)*). `SnapshotSchema.CURRENT = "1.3"` and
   `RegistryTranslator.to_gts_document` writes it as `document.schema_version`
   (outside the State's hash, as the whole `document` table is); a document
-  with no such key is `1.1`. A `1.1` document loads unchanged. A document
-  whose `schema_version` is above `1.2`, or whose `sync_state` this build does
+  with no such key is `1.1`. A `1.1` or `1.2` document loads unchanged. A document
+  whose `schema_version` is above `1.3`, or whose `sync_state` this build does
   not know, raises `UnsupportedSnapshotFormatError` naming the version or
   the state and "written by a newer ComplexGitSync"; the bare `ValueError` of
   `SyncState(...)` in `registry.py` is gone. The integrity schema does not
@@ -1946,6 +1947,152 @@ One file belongs to one lane. A lane never edits `tree/operations/__init__.py`,
 module path; if it is not in its worktree yet, the lane writes a throwaway
 stub with the frozen names, runs its tests, and leaves the stub out of what it
 delivers. A new test goes in a new file named after the module it tests.
+
+## Tagged entries (TagPin)
+
+*Frozen 2026-12-04 by the orchestrator, wave W0, before any lane starts. Ticket
+`HT-BETA_1-4_DEV2_TagPin_DevPlanTicket.md`. A lane that needs one of these changed stops and reports; it never edits this section.*
+
+### F1. The one predicate (`git_repo/git_branch.py`, lane CHECKOUT) and the field it reads (`git_repo/git_repo.py`, lane STATE)
+
+*Re-frozen 2026-12-04 after CHECKOUT found the first F1 wrong: `release load` (`checkout <tag> --ref-kind tag`,
+`tree/operations/branch.py`) writes `target_ref_kind = TAG` and `target_ref_name = <tag>` into every writable entry, so a
+predicate on the target made every entry "pinned" after a release load and the next `checkout main` never left it. A tag the
+last MOVE wrote is a position, not a pin.*
+
+**The pin is its own field.** `WorkingRepo` gains `pinned_tag: str | None = None` (STATE adds it): the tag this entry
+**declares**. It is set only by the three declared routes and by nothing that moves a tree:
+
+1. a `tag` typed in a `.cgs` entry (root document: `registry.py`; nested: `discovery.py`);
+2. the inherited tag of F3 (`discovery.py`);
+3. the `.gts` loader, from the `pinned_tag` key of a `[[repo_state]]` (F2).
+
+```python
+def targets_tag(entry: WorkingRepo) -> bool:
+    """True when *entry* declares a tag (``entry.pinned_tag`` is set); a tag only a move wrote into its target is not one."""
+```
+
+- Invariant: when `pinned_tag` is set, `target_ref_kind is RefKind.TAG` and `target_ref_name == pinned_tag`. Nothing that moves
+  a tree changes them: **a tree-wide tag move (`release load`) skips an entry with `targets_tag`**, as it already skips a
+  read-only repository (`tree/operations/branch.py`, STATE: the entry joins the list that is left as it is, with the same
+  kind of warning). An entry that is not pinned behaves exactly as today, including after a `release load`.
+- Nobody tests `target_ref_kind is RefKind.TAG` or `"tag" in repo` to ask "is this pinned"; PUBLISHED, STATE, RUNNING and
+  CHECKOUT all call `git_branch.targets_tag`, and read the tag's **name** from `entry.pinned_tag`, never from `target_ref_name`.
+  (A raw `.cgs` mapping, before an entry exists, still asks `resolve_declared_ref(repo, ...).kind is RefKind.TAG`.)
+- Exported in `__all__`; one public symbol (21 to 22). CHECKOUT switches its delivered predicate from the target to
+  `bool(entry.pinned_tag)`; until STATE's field is merged, CHECKOUT and the others use `getattr(entry, "pinned_tag", None)`
+  in a throwaway stub and leave the stub out of what they deliver.
+- **CHECKOUT's contract** (T3, T6): `resolve_propagated_ref` and `GitTreeBranches.target`/`declare_targets` return, for an
+  entry with `targets_tag(entry)` and `ref_kind is RefKind.BRANCH`, `BranchResolution(name=entry.pinned_tag, kind=RefKind.TAG,
+  source=BranchSource.TAG)`, **before** the private and guest branches. A move to a **tag** (`ref_kind is RefKind.TAG`) is not
+  decided here: the operation skips the pinned entry (above). `status` reports a pinned entry whose current ref is not its
+  tag (the `git fetch` case) as off target, not `errors`.
+
+### F2. What a `.gts` records for a tagged entry (lane STATE; CHECKOUT and RUNNING read it)
+
+For an entry with `targets_tag(entry)`, `RegistryTranslator` (STATE) writes the `[[repo_state]]` with:
+
+| Field | Value |
+|---|---|
+| `ref` (or `current_ref`/`target_ref`/`resolved_ref` when they differ) | `tag:<name>`, the compact token that exists today |
+| `pinned_tag` | `<name>`: **new**, written only for a pinned entry; it is what tells a pin from an entry a `release load` merely moved onto a tag (both carry `ref = tag:<name>`) |
+| `commit_sha` | the commit the tag peels to, as for any READY repository |
+| `default_branch` | **absent**, whatever `entry.default_branch` holds |
+| `fallback_branch` | **absent**, whatever `entry.fallback_branch` holds |
+| `fallback_applied` | absent (false); a tagged entry never takes a fallback |
+| any derived branch name (`<project>_<branch>`, `main`, the nested project's line) | never written, anywhere |
+
+Reading is the other half: for an entry whose `[[repo_state]]` has `pinned_tag`, the loader sets `pinned_tag`, and
+`default_branch = None` and `fallback_branch = None`. An entry that has **no** `pinned_tag` is not pinned, whatever its ref
+token says: a `1.2` snapshot, and a snapshot written after a `release load`, record such an entry with `ref = tag:<name>`,
+its `default_branch` (written today whenever it differs from the target) and no `pinned_tag`, and load as today, so
+`checkout main` after a `release load` still leaves the tag. A tagged entry of a `1.2` snapshot is therefore **not** adopted
+as a pin: pins come only from a `.cgs` that declares them (the first `1.3` snapshot written after a bootstrap records them). A
+consumer asked for the branch of a tagged entry gets `None` and must not substitute one: it tests `targets_tag` first
+(T6: `bootstrap`/`initialise`, `checkout`, `branch create`, `merge`, `push`, `branch_drift`, `status`, `commit` skip the
+entry as they skip a detached release load, and measure it by tag and commit only). The canonical leaf of the State
+(`GtsDocument.repo_leaf`) is not edited and does not hash `pinned_tag` (like `private`/`writable`: it says what is declared, not what state the tree is in), so no State hash of any existing snapshot moves: its hashed `fallback_branch` default `"main"` stays a frozen literal, so a tagged
+entry's leaf hashes as an entry with no `fallback_branch` key does today.
+
+**The schema moves to `1.3`**, by the same rule that moved it to `1.2` (BranchDrift): a `1.2` build reading a tagged
+entry that has no `default_branch` would derive one from the tag's name and then re-aim the entry on a branch with that
+name, silently, which is the loss this ticket removes. So `pinned_tag` is the reason for it: `SnapshotSchema.CURRENT = "1.3"`, written by every snapshot
+this build writes (`document.schema_version`, outside the State's hash, so no State's hash moves); `UNVERSIONED` stays
+`"1.1"`; a `1.0`, `1.1` and `1.2` snapshot loads unchanged (a `1.2` tagged entry keeps loading, its branch fields
+dropped as above); a build that reads up to `1.2` refuses a `1.3` by name through `SnapshotSchema.check`, "written by a
+newer ComplexGitSync". `release freeze` snapshots are written `1.3` too. Tests of the schema number are STATE's.
+
+### F3. An inherited tag reaches what a nested `.cgs` declares (lane STATE)
+
+The mechanism, in `tree/discovery.py` (`discover_nested_configs`, the loop over `nested_document.repos`):
+
+1. `entry` is the mount whose nested `.cgs` is being read. If `git_branch.targets_tag(entry)` (its `pinned_tag`) **and** the declared
+   repository does not type its own `tag`, the child is registered with `target_ref_kind = RefKind.TAG` and
+   `target_ref_name = pinned_tag = entry.pinned_tag`, in place of `resolve_declared_ref(...)`'s answer. It then has
+   `default_branch = None` and `fallback_branch = None` (F2). A `default_branch` the nested `.cgs` types for it is
+   ignored: a tag wins outright, as `resolve_declared_ref` already says.
+2. A repository that types its own `tag` keeps it, and its own `pinned_tag` is that tag (TD5).
+3. The nested document's own root spec (the mount re-declared with `relative_path = "."`) must not move the mount off its
+   tag: the existing `declared_by_project` restore at `_is_root_repo_spec` keeps `entry`'s target and `pinned_tag`, and also does so
+   when the nested root types a `default_branch` (the CaWaQS line `cawaqs_4X`). STATE tests it.
+4. The rule is recursive by construction: a child that now `targets_tag` and has a nested `.cgs` of its own passes the
+   same tag down. TD5 names "every repository `cawaqs.cgs` declares"; the grandchildren are the same rule applied again
+   (an ambiguity the orchestrator reports to the lead).
+5. The check that a library holds the tag is in `orchestre/discovery_commands.py` (`DiscoveryCommands.discover_nested_configs`,
+   STATE owns that file for this ticket), after `discover_nested_configs(registry)` and before it returns, so it runs before
+   the installer's next clone: for each newly `discovered:` child with `targets_tag`, whose `absolute_path` does not exist,
+   `client.git_runner.remote_tag_exists(client._build_remote_url(child), tag)`; false raises `GitSyncError` (the install
+   stops with nothing cloned for it). A child already on disk is checked with `git_runner.tag_exists(path, tag)` instead
+   (no network). A library whose remote cannot be asked is refused too, with the same sentence plus the git message.
+
+**The refusal, verbatim** (one `GitSyncError`, one sentence per repository, all of them in one error; `{...}` is filled):
+
+```
+{name} ({provider}:{owner}/{repo}) does not hold the tag '{tag}' that {mount} pins every repository its .cgs declares
+to. Nothing was cloned for it and nothing was touched: create the tag '{tag}' in {name}, or type its own tag for it in
+{nested_cgs_path}.
+```
+
+(`{mount}` is the entry that carries the tag, `{nested_cgs_path}` the nested `.cgs` that declares the library.)
+
+### F4. What T2 reads (`git_repo/remote_tags.py`, lane PUBLISHED)
+
+`local_only_commit_count` keeps its signature. A **new** module `git_repo/remote_tags.py`, one class
+`RemoteTags` (Ring 1, no import of `git_runner`), has `refs(runner, repo_path, remote="origin") -> list[str]`: the
+`refs/tags/<name>` of every tag the **remote holds under the same name and the same object id** as the local one
+(`ls-remote --tags` against `for-each-ref refs/tags`, read through `runner._query` as `StrayRepositoryGuard` does). A
+local tag the remote lacks, or holds elsewhere, is not in it: it is not published. A remote that cannot be asked gives
+`[]`, so the guard stays as strict as today. `local_only_commit_count` becomes `rev-list --count <ref> --not --remotes
+*RemoteTags.refs(self, repo_path)`. `CloneGuard` and `commits_force_pull_would_drop` both reach it through
+`local_only_commit_count` and change nowhere else.
+
+### F5. The three predicates the other lanes call, and where each stops
+
+- PUBLISHED, T1: `Installer._reaim_parents` skips an entry with `git_branch.targets_tag(entry)` (no re-aim, it stays
+  `fresh`).
+- RUNNING, T4: `RunningInstall._record` with `targets_tag(entry)`: `on_target` is `HEAD`'s commit equal to the commit the
+  tag peels to (`rev-parse <entry.pinned_tag>^{commit}` through the runner), recorded as `current_ref_kind = RefKind.TAG` and
+  `current_ref_name = entry.pinned_tag` when so, a branch name or `None` (detached elsewhere) otherwise; never a name derived from the
+  tag. On target: `READY`/`ALIGNED`; off it: `FALLBACK_READY`, warned, with the command `git checkout <tag>`.
+- LIFT, T5, last: `EntryTag.problems` returns `[]`; its docstring and tests are rewritten, the user guide says so.
+
+### F6. Ceilings, measured 2026-12-04 (`scripts/ceiling_baseline.json`, owner's call to raise)
+
+`git_repo/git_runner.py` is **1988 lines** (the 2000-line rule) and loc 1590, imports 3, public 4. T2 as frozen in F4 adds
+**5 lines at most** to it (one import line, one changed `rev-list` line, three of docstring), so it ends at **1993**:
+under 2000, and **no directory split**. It still needs, from the owner, `loc` 1590 → about 1594 and `internal_imports`
+3 → 4 (the import of `RemoteTags`). If the worker finds it needs more than 12 lines, it stops and reports before writing it.
+
+| Lane | Modules likely touched | Raise to ask (estimate) |
+|---|---|---|
+| CHECKOUT | `git_repo/git_branch.py` (loc 500, public 21), `tree/git_tree_branch.py` (loc 469) | git_branch: +10 loc, +1 public symbol (`targets_tag`); git_tree_branch: +8 loc |
+| PUBLISHED | `git_repo/git_runner.py`, `orchestre/installer.py` (loc 753), new `git_repo/remote_tags.py` | runner as above; installer +2 loc, one more internal import (25 → 26, `git_branch`) if not already imported there |
+| RUNNING | `orchestre/running_install.py` (not in the baseline: a new-file check applies, 108 lines) | none expected; +1 internal import if it imports `git_branch` |
+| STATE | `tree/discovery.py` (loc 242, imports 21), `tree/registry.py` (loc 475, imports 43), `tree/snapshot_schema.py`, `tree/gts_document.py` (loc 382), `orchestre/discovery_commands.py` (loc 678, imports 19), `tree/branch_drift.py`, `tree/operations/branch.py` (loc 610), `merge.py` (514), `push.py` (297, raised 2026-12-04) | discovery +12 loc, +1 import (`git_branch`); registry +10 loc; discovery_commands +20 loc, +1 import (`git_branch`); branch.py/merge.py/push.py/branch_drift +3 to +6 each, +1 import each if they do not yet import `git_branch` |
+| STATE (also) | `git_repo/git_repo.py` (the `pinned_tag` field), `tree/operations/branch.py` (the tag move skips a pinned entry) | git_repo.py +2 loc; branch.py +4 loc more than above |
+| LIFT | `tree/entry_tag.py` | none (it shrinks) |
+
+A lane never raises a baseline: it reports the measured number, and the lead asks the owner before the merge.
 
 ## Dead branches (BranchProtection M5)
 
