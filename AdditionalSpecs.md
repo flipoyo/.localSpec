@@ -60,7 +60,7 @@ root and the 17 static libraries below.
 
 - Language: C, with `flex` and `bison` (`src/lexical.l`, `src/input.y`) and
   one Fortran file in `libgc`. The toolchain is pinned by `pixi.toml`
-  (`gcc` and `gfortran` 13, `make`, `bison`, `flex`).
+  (`gcc` and `gfortran` 15 or later, `make`, `bison`, `flex`; the environment `gcc13` proves gcc 13).
 - Product tree: `src/` (sources, `Makefile`, `param_caw.h`), `docs/`,
   `pixi.toml`, `CITATION.cff`, `install.sh`.
 
@@ -158,7 +158,8 @@ ComplexGitSync knows nothing of CaWaQS.
   (the coupling of cawaqs with a library: `FP_`, `HYD_`, `AQ_`, `NSAT_`,
   `AP_`), `global_CAWAQS.c`, `main_cawaqs.c`. There is no size ceiling for
   now (owner, D5).
-- **C dialect.** The code is documented as it is: no `-std` and no `-Wall`
+- **C dialect.** The code compiles with the default of gcc 13 to 15 and later
+  (ModernGcc, 2026-12-08). The code is documented as it is: no `-std` and no `-Wall`
   are set in the `Makefile`s. A trial of `-std=gnu99 -Wall`, adopted only if
   everything builds with no source edit, is recorded in
   [audit.md](audit.md). `_Generic` (C11) is accepted by gcc in every mode.

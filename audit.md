@@ -70,6 +70,12 @@ graph LR
   `[tasks]`. *Open*, a generic request is filed in
   `DevTickets/dependencies/ComplexGitSync/`; nothing in CaWaQS waits for it.
 
+- **The gcc 13 pin** (`pixi.toml`, then the CI image): gcc 15 and later
+  could not compile libgc's `sparse_11_7_2011/spTest.c`. *Fixed by
+  ModernGcc (2026-12-08, release at the HT-BETA merge)*: the test driver left
+  the default target, `pixi.toml` takes `gcc >=15` and the environment
+  `gcc13` proves gcc 13; the sources needed no other edit.
+
 ## Trials
 
 - **`-std=gnu99 -Wall` trial (D1), 2026-11-25: not adopted.** Tried in a
