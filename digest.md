@@ -37,8 +37,11 @@ graph LR
 
 - Only `os/<family>/` may know which distribution runs: a script in `common/` never names a package manager, a firewall, a package, a service or a sudo group; it calls an `os_*` function or reads a `packages.ini` group. — `AdditionalSpecs.md` §3
 - A new OS family is one `os.sh` and one `packages.ini` implementing every `os_*` function; no other file changes. — `AdditionalSpecs.md` §3
+- In the package, only `src/adminsys/os/rhel.py` and `os/debian.py` name a package manager, a firewall, a service unit or an init command; `tests/guards/` fails otherwise. — `AdditionalSpecs.md` §3, §8.4
+- A resource asks `host.os` for a command and a logical service id, never a unit; a role lists `Package` before its `Service` and `Service("firewall")` before the firewall rules; no role disables `ssh`. — `AdditionalSpecs.md` §8.4
+- `asys apply` runs the displayed Changes only, and nothing runs when the plan holds a refusal. — `AdditionalSpecs.md` §8.7
 - `bin/sys` needs only bash and the repository's files: never pixi or Python, so a fresh server runs it after `git clone`. — `AdditionalSpecs.md` §3
-- The default pixi environment keeps no Python; Python lives in a separate environment (`cgs`). — `as-dev.md` §Commands
+- The default pixi environment keeps no Python; Python lives in separate environments (`cgs` for ComplexGitSync, `py` for the `adminsys` package). — `as-dev.md` §Commands
 - A command that changes the machine requires root and says so; a command that does not never asks for it. — `AdditionalSpecs.md` §5
 - adminSys installs public keys only; it never makes, reads or stores a private key, a UniversalKey or a token. — `AdditionalSpecs.md` §5–§6
 - Nothing private is published: `check-public` passes, `secrets/` stays encrypted, no real server's key, token or address is in clear in a tracked file. — `AdditionalSpecs.md` §5
