@@ -75,6 +75,9 @@ graph LR
 - There is no CI: the local gate, run before every commit, replaces it. — `as-dev.md` §Commands
 - A machine-changing command is tested on a disposable machine or container of its family, never on the workstation; the report says which families it ran on. — `as-dev.md` §Testing
 - `cgitsync status`, run from the tree's own root, must show `errors=0`. — `as-dev.md` step 3
+- `check-public` scans only the files git tracks, so it is run again after the lanes' files are staged or committed; a test never holds a whole private-key armor line. — `as-dev.md` §Testing, step 3
+- A lane's worktree is cut from the committed HEAD; the lead checks it and creates it itself when the harness used a stale `origin/HEAD`. — `CLAUDE.md` §When the owner says implement
+- The guards allow the module path `adminsys.resources.service`, the one string `.ukey` in `roles/twin_host.py`, and the refusal markers in `resources/omniscience.py` and `resources/authorized_key.py`, and nothing else. — `AdditionalSpecs.md` §8.11 row 18
 - A worker's working copy never enters a commit: `tree_integrity.py` runs from the root of every repository the change touched, and no commit message is delivered while it refuses. — `AgentConduct.md` §4.5, `as-dev.md` step 3
 - The integrity guard is installed as a `pre-commit` hook in the project and each `.agent/.local/*` mount, once per clone; it never overwrites an existing hook. — `AgentConduct.md` §4.5 step 4, `as-dev.md` §Bootstrapping
 - Every change to `bin/`, `common/`, `lib/`, `os/`, `.config/`, a task or a user document runs `cgitsync version bump <level>`, `patch` at least; never hand-edit a version field. — `as-dev.md` step 4, `Versioning.md` (.dev)

@@ -46,9 +46,11 @@ graph TD
 The administration of Linux-like servers, and in the DigitalTwin infrastructure the
 **hardware level of a GATE**: OS, packages, firewall, sshd, Unix accounts, file-system
 layout. It is bash (`bin/sys`) and, since 0.2.0, also a class-based Python package
-`adminsys` with the `asys` command line (ticket `AsPackage`, wave A delivered: the core,
-the OS families, the resources, `plan` and `apply`; the system roles, `Gate` and `TwinHost`
-arrive in wave B). The package follows the rules below; §8 is its frozen interface.
+`adminsys` with the `asys` command line (ticket `AsPackage`, delivered: the core, the OS
+families, the resources, `plan` and `apply`, the roles `base`, `build`, `ssh-harden`, `gate`
+and `twin-host`; tested on fakes only, parity with `bin/sys base` not proven; continued by
+`AsPackageFinal`). The package
+follows the rules below; §8 is its frozen interface.
 
 ## 2. The layout
 
@@ -59,6 +61,7 @@ arrive in wave B). The package follows the rules below; §8 is its frozen interf
 | `common/*.sh` | the portable scripts: `base`, `update`, `pixi-install`, `ssh-agent-user`, `ssh-harden`, `crypt-init`, `check-public`, `check-syntax` |
 | `os/<family>/os.sh` | the `os_*` functions of one family (`rhel`, `debian`) |
 | `os/<family>/packages.ini` | the package names of each tool group for that family; read as data by `bash` and by `src/adminsys/os/packages.py` |
+| `src/adminsys/roles/` | the roles `base`, `build`, `ssh-harden`, `gate`, `twin-host`; a role is a module with `ROLE` |
 | `src/adminsys/`, `pyproject.toml`, `tests/` | the Python package `adminsys` and its tests (§8); `pixi run asys`, `pixi run test`, `pixi run lint-py`, environment `py` |
 | `secrets/` | private details, encrypted by git-crypt |
 | `docs/`, `TUTOS/`, `CLASSIFICATION.md`, `README.md` | the admin's documentation |
@@ -102,15 +105,16 @@ install specs.
 
 | Tool | Owns | adminSys's side |
 |---|---|---|
-| sshKeyGen | keys, the UniversalKey, identity profiles | prepares the place a UniversalKey and an agent socket live in; installs public keys |
+| sshKeyGen | keys, the UniversalKey, identity profiles | prepares the place a UniversalKey lives in (an empty 0700 directory in a TWIN account's home); installs public keys |
 | atCGS | the gate of an Operating Space, profiles, register, published identities | reads them, never writes them |
 | ComplexGitSync | the trees, the Operating Spaces | `pixi run cgitsync` from the `cgs` environment; never edits the `ComplexGitSync/` checkout |
 
 ## 7. Where the details live
 
-`CLASSIFICATION.md` (portable or not, line by line), `docs/01`–`05` (OS, accounts, keys,
-secrets, git access from a server), `TUTOS/Config-server-Infra-DigitalTwin.md` (a GATE's
-install today).
+`CLASSIFICATION.md` (portable or not, line by line, and the same boundary in the Python
+package), `docs/01`–`05` (OS, accounts, keys, secrets, git access from a server),
+`TUTOS/Config-server-Infra-DigitalTwin.md` (a server's install), `TUTOS/Install-a-GATE.md`
+(declaring, planning and applying a GATE with `asys`).
 
 ## 8. The AsPackage freeze (F0)
 
@@ -563,7 +567,9 @@ class Build(Role):      def __init__(self, with_autotools: bool = False) -> None
 class SshHarden(Role):  def __init__(self, settings: Mapping[str, str] | None = None, guard: bool = True) -> None: ...
 
 # roles/gate.py, twin_host.py   (wave B, lane J2; each exposes ROLE)
-class GateRole(Role):     def __init__(self, gate: Gate) -> None: ...        # name "gate"
+class GateRole(Role):     def __init__(self, gate: Gate) -> None: ...        # name "gate"; resources =
+    # gate.level.resources(host.os) then TwinHostRole(gate.twins).resources(host), so that
+    # roles = ["base", "ssh-harden", "gate"] of the GATE file also makes the TWIN places
 class TwinHostRole(Role): def __init__(self, twins: Sequence[Twin]) -> None: ... # name "twin-host"
 
 # levels.py   (lane L6)
@@ -581,7 +587,10 @@ def get_level(name: str) -> Level: ...                    # "ORX" | "DEV" | "USR
 
 # gate/schema.py   (lane L5)
 @dataclass(frozen=True)
-class Twin:  cgs: str; account: str; area: str
+class Twin:  cgs: str; account: str; area: str     # area = the PRIVATE area: the TOML value, or
+                                                    # PRIVATE_ROOT/<account> when the key is absent
+PRIVATE_ROOT = "/var/twin"      # private data of a TWIN, held by ORX
+PUBLIC_ROOT = "/data/twin"      # public data (input, output): derived by the roles, never in the TOML
 @dataclass(frozen=True)
 class Gate:
     name: str
@@ -594,18 +603,30 @@ def load_gate(path: Path) -> Gate: ...                    # tomllib, then valida
 ```
 
 - The TOML is that of the ticket's §3.5 (`[gate] name level roles`, `[[twin]] cgs account
-  area`); `level` is spelled `ORX`/`DEV`/`USR` (D3), unknown keys are an error. `Gate`
+  area`, `area` optional); `level` is spelled `ORX`/`DEV`/`USR` (D3), unknown keys are an error. `Gate`
   holds a `Level` object, so `levels.py` is imported by `gate/schema.py` (stub allowed
   until merge).
 - **Name resolution.** The ticket calls both the parsed declaration and the J2 role
   `Gate`. Frozen: `gate.schema.Gate` is the declaration; J2's role class is `GateRole`,
   its role name `"gate"`. `TwinHostRole` is the role named `"twin-host"`.
-- **The UniversalKey place** (J2, from §3.4), frozen as paths: per TWIN account a
-  `Directory("/home/<account>/.ukey", owner=<account>, group=<account>, mode="0700")` and a
-  `Directory("/run/adminsys/agent/<account>", owner=<account>, group=<account>,
-  mode="0700")` for the agent socket. How the second survives a reboot is J2's to decide
-  and report; no key is created, read or written (D6: `asys apply` makes accounts and
-  areas, never calls `cgitsync bootstrap`).
+- **TWIN places** (owner decision of wave B, as J2 built them). `<account>` is the TWIN's
+  name. Per TWIN, `TwinHostRole` makes: `User(account, shell="/bin/bash")` (its private
+  group comes from `useradd`; there is no per-account `Group` resource); the **private
+  area** `Twin.area` (default `/var/twin/<account>`), `account:account`, `0750`, held by
+  ORX; the **public area** `/data/twin/<account>`, derived and never declared,
+  `account:as-dev`, `2770`; `/home/<account>/.ukey`, an **empty** directory, `account:account`,
+  `0700`, the only UniversalKey place. Parents, made once and only when there is a TWIN:
+  `Group("as-dev")` (made even when the level is not DEV), `/data/twin` (`root:as-dev`,
+  `2775`), and the one-level parent of each private area (`root:root`, `0755`, left out
+  when a level owns it). **Nothing is created in `/run`**: the shared agent-socket directory
+  of the first freeze is dropped. adminSys creates nothing in a user's home (levels are read,
+  never decided); users send requests to a TWIN and receive answers in their own space,
+  delivery is atCGS's job. No key is created, read or written (D6: `asys apply` makes
+  accounts and areas, never calls `cgitsync bootstrap`).
+- **Private-area validation** (`gate/schema.py`): a private area may not equal the public
+  area of any TWIN (`/data/twin/<account>`), nor be `/data/twin` or below it. The message
+  names the TWIN whose account derives the public path. `roles/twin_host.py` takes
+  `PUBLIC_ROOT` from `gate/schema.py`.
 - `Level` directories (§3.3) are frozen as paths; the modes and ACLs are L6's data, with
   `/dat` and `/data` at `2770` and group the level group (§3.1), tested by L6.
 
@@ -777,6 +798,22 @@ which lane changes.
 | 16 | `FakeRunner.mark_applied` stays "flip a query to 0": a returncode argument is not needed by any lane yet | none |
 | 17 | The command log "written before the command runs" is tested on the real `Runner` (`test_core.py`); `FakeRunner` records `calls` and `queries` but writes no log | none |
 
+| 18 | Guards: the OS-name guard ignores the module path `adminsys.resources.service` (and `resources.service`) and still flags a unit such as `sshd.service`; the secret guard allows the one string `.ukey` in `roles/twin_host.py` only (an empty directory name, never a file read), and still flags any other `.ukey` string anywhere | L8 |
+| 19 | `roles/base.py` imports `Service` normally (`from adminsys.resources.service import Service`); the `vars()` workaround goes once the guard of 18 is merged | J1 |
+| 20 | `GateRole` includes the TWIN places (`TwinHostRole(gate.twins)`); `twin-host` stays usable alone, duplicates are planned once | J2 |
+| 21 | The roles are delivered without the system upgrade, the package index refresh, the extra repositories, a file resource (intrusion-guard jail, tmpfiles) and the skip-a-missing-package behaviour of `sys base`: parity with `bin/sys base` is not claimed; follow-up ticket (the `OsFamily` commands exist, resources must wrap them) | none, new ticket |
+| 22 | `tests/parity/` cannot pass on a fresh container until the harness installs the package inside it (`run_asys`); it is a skeleton until then | follow-up ticket |
+
+| 23 | Owner: the agent-socket directory `/run/adminsys/agent/<account>` is dropped (nothing in `/run`); `.ukey` is the only UniversalKey place (§8.6) | J2 (done), J3 (done) |
+| 24 | Owner: `Twin.area` is optional and means the private area, default `/var/twin/<account>`; the public area `/data/twin/<account>` is derived by the role, `account:as-dev` `2770`, parent `/data/twin` `root:as-dev` `2775` (§8.6) | L5, J2 (done) |
+| 25 | `roles/twin_host.py` imports `PUBLIC_ROOT` from `gate/schema.py` (one source), its description holds no phrase the secret guard reads as a key, and the schema refuses a private area at or below `/data/twin` | J2, L5 |
+
 **Owner answers (wave A).** `Directory.quota` stays a group quota. The `.omniscience`
 layout of `read_public_keys` stays the lane's layout, an assumption to verify against the
 real ledger before J2 relies on it. `PixiInstall` never upgrades.
+
+**Owner answers (wave B).** Area mode `0750` `account:account` and no `Group` resource for
+the account are kept. The agent-socket directory is dropped, so reboot persistence is moot.
+The TWIN layout is the one of §8.6: private data in `/var/twin/<account>`, public data in
+`/data/twin/<account>`. The quota, the `.omniscience` layout and `PixiInstall` answers are
+unchanged.
