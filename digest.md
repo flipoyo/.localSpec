@@ -72,6 +72,8 @@ graph LR
 - There is no CI: the local gate, run before every commit, replaces it. — `as-dev.md` §Commands
 - A machine-changing command is tested on a disposable machine or container of its family, never on the workstation; the report says which families it ran on. — `as-dev.md` §Testing
 - `cgitsync status`, run from the tree's own root, must show `errors=0`. — `as-dev.md` step 3
+- A worker's working copy never enters a commit: `tree_integrity.py` runs from the root of every repository the change touched, and no commit message is delivered while it refuses. — `AgentConduct.md` §4.5, `as-dev.md` step 3
+- The integrity guard is installed as a `pre-commit` hook in the project and each `.agent/.local/*` mount, once per clone; it never overwrites an existing hook. — `AgentConduct.md` §4.5 step 4, `as-dev.md` §Bootstrapping
 - Every change to `bin/`, `common/`, `lib/`, `os/`, `.config/`, a task or a user document runs `cgitsync version bump <level>`, `patch` at least; never hand-edit a version field. — `as-dev.md` step 4, `Versioning.md` (.dev)
 - Every version has its `CHANGELOG.md` entry, written in the same change as the bump. — `as-dev.md` step 5
 - When a responsibility moves between the portable part and `os/<family>/`, `AdditionalSpecs.md` §2 and `CLASSIFICATION.md` are updated in the same change. — `as-dev.md` step 6
@@ -90,6 +92,7 @@ graph LR
 - A lane's worker writes only the files its lane owns, never the version fields, the CHANGELOG's version heading or the ticket. — `AgentConduct.md` §4.3
 - One orchestrator per ticket, never one per lane: it freezes the shared interfaces before any lane starts, writes one record per lane, and makes the release call once per gate on the merged whole. — `AgentConduct.md` §4.3
 - A lane is merged only after the orchestrator passes it. — `AgentConduct.md` §4.1 step 6
+- The harness's worktree folder (`.claude/worktrees/`) stays ignored; the lead removes each lane's worktree and branch once merged, before the orchestrator quotes the merged whole, and the ticket closes only when the guard finds the tree clean. — `AgentConduct.md` §4.3 steps 4–5, §4.5; `CLAUDE.md` §When the owner says implement
 - Nobody, lead, worker or orchestrator, writes outside the Operating Space it was launched in; work for another one becomes a ticket in `DevTickets/dependencies/<name>/`, and a diff touching a path outside is a blocking defect. — `AgentConduct.md` §4.1 step 7, §4.4; `TICKETLIFECYCLE.md` §1.2
 - Only the owner command `transfer ticket` carries a dependency ticket to another Operating Space, copying it unchanged to its `shortTickets/` and closing the original; never part of an `implement` run. — `AgentConduct.md` §4.4; `CLAUDE.md` §When the owner says transfer ticket
 - `write DevPlanTicket` writes a plan with a Lanes section always, archives its object in the same change, and launches nobody. — `TICKETLIFECYCLE.md` §9.1; `CLAUDE.md` §When the owner says write DevPlanTicket

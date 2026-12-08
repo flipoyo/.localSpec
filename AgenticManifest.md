@@ -61,7 +61,7 @@ directly in the developer `.cgs`, nests inside `.agent/` purely through its own
 | mount | repository | side | role |
 |---|---|---|---|
 | `.agent/.distant/ticket` | `github:flipoyo/.ticketing` | distant | How a planning ticket is named, ranked, moved and closed, and the loop that turns a short ticket into plans. |
-| `.agent/.distant/dev-sync` | `github:flipoyo/DevSpec` | distant | The development philosophy, the agent conduct rules (checklist shape, commit message, attribution), how a project numbers its releases, the spec-tree rule, and the generic agent-role template. |
+| `.agent/.distant/dev-sync` | `github:flipoyo/DevSpec` | distant | The development philosophy, the agent conduct rules (checklist shape, commit message, attribution), how a project numbers its releases, the spec-tree rule, the generic agent-role template, and `scripts/tree_integrity.py`, the integrity guard of AgentConduct §4.5. |
 | `.agent/.distant/documentation` | `github:flipoyo/DocSpec` | distant | How any Markdown document in the project is written. |
 | `.agent/.local/.dev` | `github:flipoyo/.dev` | local | How this project's work gets done: the before-committing checklist with this project's commands, its versioning, and the planning surface (`DevTickets/`). |
 | `.agent/.local/.localSpec` | `github:flipoyo/.localSpec` | local | The deeper specs: architecture, agent roles, audit findings, the digest and this manifest. |

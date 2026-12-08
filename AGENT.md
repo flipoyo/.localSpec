@@ -16,7 +16,7 @@ boundary, binding Dev in every script).
 ```mermaid
 graph TD
     O["Orchestration<br/>specs, planning tickets"] --> D["Dev<br/>bash (Python with AsPackage)"]
-    O --> CI["Gate<br/>lint + sys detect + check-public, local"]
+    O --> CI["Gate<br/>lint + sys detect + check-public<br/>+ tree_integrity, local"]
     O --> E["Editing<br/>README, docs/, TUTOS/, Mermaid"]
     D --> CI
     E --> O
@@ -32,7 +32,7 @@ graph TD
 |---|---|
 | **Orchestration** | `AdditionalSpecs.md`, `audit.md`, and the planning tickets under `.agent/.local/.dev/DevTickets/`, named and filed per `.agent/.distant/ticket/TICKETLIFECYCLE.md`. |
 | **Dev** | Bash: `bin/`, `common/`, `lib/`, `os/`. Python only once the owner adopts `AsPackage`, then `src/adminsys/` and `tests/`. |
-| **CI/CD** | There is no CI. The role keeps the local gate run before every commit: `pixi run lint` (`bash -n` and shellcheck), `pixi run sys detect`, `pixi run check-public`, and the Pixi environments. |
+| **CI/CD** | There is no CI. The role keeps the local gate run before every commit: `pixi run lint` (`bash -n` and shellcheck), `pixi run sys detect`, `pixi run check-public`, the integrity guard of [AgentConduct.md](../../.distant/dev-sync/AgentConduct.md) §4.5 (and its `pre-commit` hooks, installed per clone as [as-dev.md](../.dev/as-dev.md) *Bootstrapping* says), and the Pixi environments. |
 | **Editing** | The root `README.md`, `CLASSIFICATION.md`, `CHANGELOG.md`, `docs/`, `TUTOS/`, the Markdown under `DevTickets/`, and Mermaid diagrams. The README stays the admin's front page, in the order of an install. |
 | **Maths** | Not used. |
 | **Scientific editing** | Not used. |
@@ -57,9 +57,9 @@ three roles of [AgentConduct.md](../../.distant/dev-sync/AgentConduct.md) §4.3:
 
 | Role | Here |
 |---|---|
-| **Lead** | The session the owner talks to. Launches the workers in parallel with the Agent tool (`isolation: "worktree"`), merges each passed lane into `HT-BETA` |
+| **Lead** | The session the owner talks to. Launches the workers in parallel with the Agent tool (`isolation: "worktree"`), merges each passed lane into `HT-BETA`, then removes that lane's worktree (under `.claude/worktrees/`, ignored) and its branch, before the orchestrator quotes the merged whole |
 | **Worker** | One per lane, in its own worktree, writing only the files the ticket's lane table gives it; works against the frozen interfaces and stubs |
-| **Orchestrator** | One per ticket. Freezes the interfaces in [AdditionalSpecs.md](AdditionalSpecs.md) before any lane starts; quotes each lane, then each merged wave; writes one self-history record per lane; makes the release call once per gate, on the merged whole |
+| **Orchestrator** | One per ticket. Freezes the interfaces in [AdditionalSpecs.md](AdditionalSpecs.md) before any lane starts; quotes each lane, then each merged wave; writes one self-history record per lane; makes the release call once per gate, on the merged whole; runs the integrity guard at each gate and closes only when it finds the tree clean |
 
 ```mermaid
 graph LR
@@ -68,7 +68,7 @@ graph LR
     L --> W2["Worker lane 2<br/>worktree"]
     L --> Wn["Worker lane n<br/>worktree"]
     W1 & W2 & Wn -->|"quote and record<br/>per lane"| O2["Orchestrator"]
-    O2 -->|"passed"| M["Lead merges"]
+    O2 -->|"passed"| M["Lead merges,<br/>removes the worktree"]
     M -->|"gate: quote the whole,<br/>bump once"| O2
 ```
 
