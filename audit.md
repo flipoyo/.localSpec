@@ -40,7 +40,6 @@ graph LR
 | 3 | No `check-spectree` task: the agreement of `AgenticManifest.md` with `.config/htbs-dev-beta.cgs`, and of `digest.md` with its sources, is kept by hand | the Pixi tasks | none yet |
 | 4 | No `bump-version` task: the four copies of the version are written by hand and held equal only by `test_version.py`, so `cgitsync version bump` has nothing to run | `pixi.toml` | none yet |
 | 5 | No root `CLAUDE.md` / `AGENT.md` links into `.agent/.local/.claude/`: an agent opened at the HTBS root does not load this spec tree | the HTBS root | none yet |
-| 7 | No release tag holds any `HydrologicalTwinBetaSeries` version (0.1.0, 0.1.1) | the remote | short ticket `htbs-version-skew-and-pixi-rebalance` |
 | 8 | HtbsFirstSpecs, HTBS's plan, is still in HTAS's `DevTickets/dependency/HTBS/` | HTAS `.dev` | the owner's `transfer ticket` |
 
 ## Closed
@@ -49,4 +48,5 @@ graph LR
 |---|---|---|
 | 1 | The development space was built by cgitsync 8.14.2 (a stale `pixi.lock` pin), so its `.gts` carried the pre-9.0.0 branch rule and the CaWaQS libraries targeted a branch that does not exist | `fb6e82d`, released as 0.1.1: `pixi.lock` pins cgitsync 9.6.0, whose ParentScaleBranch reads the libraries on `cawaqs_HT-BETA`; the fresh install of 2026-12-09 is READY with errors=0 |
 | 2 | `.dev`, `.localSpec` and `.claude` fell back to `ComplexGitSync_HT-BETA`, so the first install handed HTBS ComplexGitSync's tickets, specs and history under HTBS's branch name | Their HTBS branches rebuilt without history and pushed (2026-12-09); `fb6e82d`, released as 0.1.1: the fallback is `HydrologicalTwinBetaSeries_HT-BETA` |
-| 6 | `htbs.cgs` and `htbs-dev-beta.cgs` disagreed on cawaqs's `fallback_branch`, their comments said "4X", and `main` and `HT-BETA` each edited that entry differently | `fb6e82d`, released as 0.1.1 and its merge of `main` (`5b740af`) |
+| 6 | `htbs.cgs` and `htbs-dev-beta.cgs` disagreed on cawaqs's `fallback_branch`, their comments said "4X", and `main` and `HT-BETA` each edited that entry differently | `fb6e82d` and its merge of `main` (`5b740af`), released as 0.1.1 |
+| 7 | No release tag holds any `HydrologicalTwinBetaSeries` version (0.1.0, 0.1.1) | Not a defect (owner, 2026-12-09): nothing pins HTBS yet, so a bump is not tagged; the rule is `Versioning.md` (.dev) *The release tag* |

@@ -72,6 +72,7 @@ graph LR
 - CI never writes a version; a bump is a release decision made by the orchestrator or the owner. — `Versioning.md` (dev-sync)
 - The version is SemVer, read from `pixi.toml`; its four copies (`pixi.toml`, `pyproject.toml`, `__version__`, the README title) change together, and `test_version.py` holds them equal. — `Versioning.md` (.dev) §Where the version lives
 - Every change under `src/` bumps the version, `patch` at least, by the orchestrator under `implement`. — `Versioning.md` (.dev) §Who bumps what
+- A bump is never tagged on its own: no agent runs or proposes `cgitsync release freeze` unless the owner asks for a release. — `Versioning.md` (.dev) §The release tag
 - When a responsibility moves between components, `AdditionalSpecs.md` is updated in the same change. — `htbs-dev.md` step 6
 
 ## Implementing a ticket
