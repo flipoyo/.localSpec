@@ -52,6 +52,8 @@ graph LR
 - Never write in `.agent/.distant/`, `htas/`, `cawaqs/` or the `ComplexGitSync/` checkout from this tree: all are read-only here. — `AgenticManifest.md` §Mounts, `AdditionalSpecs.md` §3
 - An open ticket is cited by name, never by path, because finishing it renames it. — `TICKETLIFECYCLE.md` §2.2
 - An agent never writes a ticket in another Operating Space; it writes it in `DevTickets/dependencies/<OSp>/`, and only the owner's `transfer ticket` moves it. — `TICKETLIFECYCLE.md` §1.2
+- Every owner command `pixi run agentic --help` lists has its orders in `CLAUDE.md`, and the reverse; `pixi run agentic --check` fails otherwise. — `SpecTree.md` §5.6, §8
+- `update agent` never edits, merges into or pushes a shared mount, never changes `src/`, and never bumps, commits or pushes unless the owner asks; a choice a changed pattern leaves to the project is asked before it is written. — `SpecTree.md` §7
 
 ## Attribution and commits
 
@@ -61,6 +63,7 @@ graph LR
 - A self-history record never reaches a public repository, and nothing in it is copied into one. — `AgentConduct.md` §3
 - Never push to a remote without being asked; deliver the commit message and let the owner decide whether to commit. — `AgentConduct.md` §1
 - A commit message starts with `HydrologicalTwinBetaSeries-<version>`, is one message reused in every repository the change touched, plain English, three lines at most. — `AgentConduct.md` §2, `htbs-dev.md` step 8
+- A commit message holds no apostrophe, double quote, backtick or `$`. — `AgentConduct.md` §2
 
 ## Before a task is finished
 
@@ -69,6 +72,7 @@ graph LR
 - Every change updates, in the same change, each document the doc-impact map names for it. — `htbs-dev.md` step 7
 - `src/` is the reference: a document never names a path, module, class, task or command that the repository lacks. — `htbs-dev.md` step 7
 - `cgitsync status`, run from the tree's own root, must show `errors=0`. — `htbs-dev.md` step 3
+- No commit message is delivered while `tree_integrity.py` refuses a touched repository; it is installed as a `pre-commit` hook in every repository of the tree, once per clone. — `AgentConduct.md` §4.5, `htbs-dev.md` §Bootstrapping
 - CI never writes a version; a bump is a release decision made by the orchestrator or the owner. — `Versioning.md` (dev-sync)
 - The version is SemVer, read from `pixi.toml`; its four copies (`pixi.toml`, `pyproject.toml`, `__version__`, the README title) change together, and `test_version.py` holds them equal. — `Versioning.md` (.dev) §Where the version lives
 - Every change under `src/` bumps the version, `patch` at least, by the orchestrator under `implement`. — `Versioning.md` (.dev) §Who bumps what
@@ -84,6 +88,13 @@ graph LR
 - A planning ticket's filename prefix (`HT-BETA_`) and its `*Branch:*` line must agree. — `TICKETLIFECYCLE.md` §2.3
 - A short ticket is stamped and moved to `archive/.closedUserTicket/` in the change that satisfies it, and never edited afterwards. — `TICKETLIFECYCLE.md` §6
 - Archiving a planning ticket writes the history ticket in `archive/` and an immutable copy in `archive/.deepArchive/`, in one change. — `TICKETLIFECYCLE.md` §4.1
+- Nobody in an `implement` run, lead, worker or orchestrator, writes outside this Operating Space; a diff that touches a path outside the tree is a blocking defect. — `AgentConduct.md` §4.4
+- A ticket with lanes runs one worker per lane, each in its own isolated working copy, under one orchestrator; never two lanes on the same file, and never a merge of a lane the orchestrator has not passed. — `AgentConduct.md` §4.3
+- A lane owns only root-repository files; the lead makes the `.agent/` and ticket edits after the merge. — `CLAUDE.md` §When the owner says implement
+- A merged lane's working copy and branch are removed before the orchestrator quotes the merged whole. — `AgentConduct.md` §4.5
+- Every plan `write DevPlanTicket` writes has a Lanes section; a single lane says which file two lanes would both edit. — `TICKETLIFECYCLE.md` §9.1
+- A ticket on a roadmap carries its role in its name, and archiving it updates the roadmap in the same change; otherwise only ORX edits a roadmap. — `TICKETLIFECYCLE.md` §2.4, §8
+- `plan` never invents people: the roles and who holds them are asked of the owner. — `TICKETLIFECYCLE.md` §9.2
 - One concern per commit across agents: a `DELETE`/`MOVE`/`CHANGE` by one role is never bundled with another role's change. — `.agent/.distant/dev-sync/AGENT.md` §Handoff rules
 
 ## Documents

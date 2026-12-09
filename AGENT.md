@@ -65,3 +65,8 @@ of [htbs-dev.md](../.dev/htbs-dev.md), and adds one line:
 - **Version synced.** The version in `pixi.toml` after the bump, and
   `test_version.py` passing. A copy the bump left behind is a blocking
   defect.
+- **One Operating Space.** No path of the diff lies outside this tree
+  (AgentConduct §4.4); one that does is a blocking defect.
+- **Integrity.** `tree_integrity.py` clean in every repository the diff
+  touches, and, after lanes, `git worktree list` showing the main tree only
+  (AgentConduct §4.5). A refusal is a blocking defect.

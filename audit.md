@@ -37,7 +37,7 @@ graph LR
 
 | # | Finding | Where | Tracked by |
 |---|---|---|---|
-| 3 | No `check-spectree` task: the agreement of `AgenticManifest.md` with `.config/htbs-dev-beta.cgs`, and of `digest.md` with its sources, is kept by hand | the Pixi tasks | none yet |
+| 3 | No `check-spectree` task: only the owner commands are checked (`pixi run agentic --check`, SpecTree §5.6); links, reachability, the manifest against `.config/htbs-dev-beta.cgs`, the digest citations and the `*Fills in:*` lines (§5.1–§5.5) are kept by hand | the Pixi tasks | none yet |
 | 4 | No `bump-version` task: the four copies of the version are written by hand and held equal only by `test_version.py`, so `cgitsync version bump` has nothing to run | `pixi.toml` | none yet |
 | 5 | No root `CLAUDE.md` / `AGENT.md` links into `.agent/.local/.claude/`: an agent opened at the HTBS root does not load this spec tree | the HTBS root | none yet |
 | 8 | HtbsFirstSpecs, HTBS's plan, is still in HTAS's `DevTickets/dependency/HTBS/` | HTAS `.dev` | the owner's `transfer ticket` |

@@ -77,8 +77,11 @@ planned by HtbsFirstSpecs and does not exist yet.
 
 ## 4. The public interface
 
-`HydrologicalTwinBetaSeries.__version__`, and the `.cgs` files of `.config/`
-as installed by `cgitsync`. SemVer is measured against them
+`HydrologicalTwinBetaSeries.__version__`, the `.cgs` files of `.config/` as
+installed by `cgitsync`, the Pixi tasks of `pixi.toml`, and the owner
+commands that `pixi run agentic --help` lists, with their orders in
+`CLAUDE.md`: they are how HTBS behaves for whoever develops it (owner,
+2026-12-09). SemVer is measured against them
 ([Versioning.md](../.dev/Versioning.md)).
 
 ## 5. Not decided yet

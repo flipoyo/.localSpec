@@ -16,7 +16,8 @@ mounts. This is the one list; HTBS has no `check-spectree` task yet
 (`audit.md` #3), so the agent that changes a mount or a spec file changes
 this file in the same change.
 
-**What you will find.** A table of mounts, then a table of spec files. Each
+**What you will find.** A table of mounts, a table of spec files, then the
+owner commands that `pixi run agentic --help` prints. Each
 spec file has a *level*: a shared `pattern`, a local file that `fills in` a
 pattern, or a `standalone` local file (the product's own specification, with
 no pattern above it). The rule is the two-level rule of
@@ -62,7 +63,7 @@ directly in the developer `.cgs`, nests inside `.agent/` purely through its own
 | `.agent/.distant/ticket` | `github:flipoyo/.ticketing` | distant | How a planning ticket is named, ranked, moved and closed, and the loop that turns a short ticket into plans. |
 | `.agent/.distant/dev-sync` | `github:flipoyo/DevSpec` | distant | The development philosophy, the agent conduct rules (checklist shape, commit message, attribution), how a project numbers its releases, the spec-tree rule, and the generic agent-role template. |
 | `.agent/.distant/documentation` | `github:flipoyo/DocSpec` | distant | How any Markdown document in the project is written. |
-| `.agent/.local/.dev` | `github:flipoyo/.dev` | local | How this project's work gets done: the before-committing checklist with this project's commands, its versioning, and the planning surface (`DevTickets/`). |
+| `.agent/.local/.dev` | `github:flipoyo/.dev` | local | How this project's work gets done: the before-committing checklist with this project's commands, its versioning, the planning surface (`DevTickets/`), and `scripts/agentic.py`, which prints and checks the owner commands. |
 | `.agent/.local/.localSpec` | `github:flipoyo/.localSpec` | local | The deeper specs: architecture, agent roles, audit findings, the digest and this manifest. |
 | `.agent/.local/.claude` | `github:flipoyo/.claude` | local | What an agent is handed at session start: `CLAUDE.md` and the reading order. |
 
@@ -100,3 +101,19 @@ exist is a failure.
 | [anthropic.md](../../.distant/dev-sync/legalTerms/anthropic.md) | `.agent/.distant/dev-sync` | pattern | exempt: a provider-terms assessment, not a rule set |
 | [DOCSTYLE.md](../../.distant/documentation/DOCSTYLE.md) | `.agent/.distant/documentation` | pattern | cited |
 | [TICKETLIFECYCLE.md](../../.distant/ticket/TICKETLIFECYCLE.md) | `.agent/.distant/ticket` | pattern | cited |
+
+## Owner commands
+
+What `pixi run agentic --help` prints, one row per command
+([SpecTree.md](../../.distant/dev-sync/SpecTree.md) §8). Each has its orders
+under a `## When the owner says` heading of [CLAUDE.md](../.claude/CLAUDE.md),
+spelled the same; `pixi run agentic --check` fails when the two differ.
+
+| Command | Does | Defined in |
+|---|---|---|
+| `implement <ticket>` | a worker implements the ticket, an orchestrator quotes it and makes the release call; one worker per lane when the ticket names lanes | AgentConduct §4.1, §4.3 |
+| `update agent` | pulls the shared mounts that moved and re-derives the project level from them | SpecTree §7 |
+| `implement "CORR: @agent-dev"` | resolves the corrections the owner left in the files of this Operating Space | this project, CLAUDE.md |
+| `transfer ticket` | carries the tickets of `DevTickets/dependencies/` to the Operating Spaces they name | AgentConduct §4.4 |
+| `write DevPlanTicket <object>` | writes a plan cut into lanes for parallel workers, and archives the object it came from | TICKETLIFECYCLE §9.1 |
+| `plan <goal>` | writes the roadmap of a goal for people holding ORX and DEV1, DEV2, … | TICKETLIFECYCLE §9.2 |
