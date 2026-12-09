@@ -2107,6 +2107,213 @@ beside `pinned_tag` (schema `1.4`) and which is not hashed; a second `bootstrap`
 to against the recorded root and ignores the body's. A clone at a tag brings its annotated tag object (proven by a test), so no
 `fetch_tags` is needed. The rule, the nested-root collapse and every text are `MerkleCore.md` §3 and §4.
 
+## Parent scale (ParentScaleBranch)
+
+*Frozen 2026-12-09 by the orchestrator, wave W0, before any lane starts. Ticket
+`HT-BETA_2-13_ParentScaleBranch_DevPlanTicket.md`. A lane that needs one of these changed stops and reports; it never edits this section.
+The owner's answers: PD1 a new `.gts` field `scale_project`, not hashed, schema `1.5`; PD2 a plain `pull` fast-forwards a followed
+line; PD3 the freeze is a hint only, no new command; PD4 a Parent's own memory inside its subtree sits on the Parent's nested Project
+branch, never a twin; PD5 a missing branch takes the existing fallback chain, reported with the Parent's own command; W3 the rule
+applies by default, no opt-in key, released MINOR by the owner's fifth exception.*
+
+### P0. The rule in one paragraph
+
+What this tree writes is named at the tree's scale; what it only reads under a nested Parent is named at that Parent's scale.
+A **scale Parent** is read through `ParentScale`, whose answer feeds `GitTreeBranches.target` **after** the tag check and **before**
+every other rule. It is `resolve_propagated_ref` called once more, with the Parent's name, branch, root and declared privacy, and
+nothing else: no second derivation of a branch name exists.
+
+### P1. The interfaces (RULE owns them; RECORD and REPORT code against the stubs below)
+
+```python
+# git_repo/git_repo.py (lane RECORD): one field, after pinned_root
+scale_project: str | None = None   # the project of the scale Parent this entry is read at; None for every other entry
+
+# git_repo/git_branch.py (lane RULE): one enum member, and its reason in _SOURCE_REASONS
+BranchSource.PARENT_SCALE = "parent_scale"   # reason: "read-only under a nested Parent, so it is named at that Parent's scale"
+
+# tree/parent_scale.py (lane RULE, new, Ring 2, one behaviour class and one value, __all__ lists both)
+@dataclass(frozen=True, slots=True)
+class ScaleParent:
+    repo_id: str     # the Parent's repo_id in the tree
+    project: str     # the project its own nested .cgs names: what an entry's scale_project holds
+    branch: str      # the BARE branch its subtree is read on (the D of the Parent's own install): "4X", never "cawaqs_4X"
+
+class ParentScale:
+    @staticmethod
+    def of(tree: WorkingGitTree, entry: WorkingRepo) -> ScaleParent | None: ...
+        # the NEAREST scale Parent strictly above `entry`, or None. A Parent itself is never in its own subtree.
+    @staticmethod
+    def resolve(tree: WorkingGitTree, entry: WorkingRepo, scale: ScaleParent) -> BranchResolution: ...
+        # resolve_propagated_ref(...) at the Parent's scale, source replaced by BranchSource.PARENT_SCALE
+```
+
+`tree/mount_guard.py` (lane RULE) gains `MountGuard.is_scale_parent(registry, entry) -> bool` and a public `MountGuard.spec_project(spec)`
+(the existing `_spec_project`, kept for `is_parent`). `tree/git_tree_branch.py` (lane RULE) imports `parent_scale` (its `Imports:` line
+gains it); no public symbol is added there.
+
+**Stubs.** Until the merge, RECORD, RULE and REPORT read the field as `getattr(entry, "scale_project", None)`. REPORT calls
+`ParentScale.of(tree, entry)` against a throwaway stub returning `ScaleParent(repo_id=..., project=..., branch=...)` or `None`, and a
+stub `BranchSource.PARENT_SCALE` as the string `"parent_scale"`. No stub is delivered.
+
+### P2. When an entry is read at a Parent's scale (RULE; ticket section 2, points 1 and 6)
+
+`MountGuard.is_scale_parent(registry, parent)` is true when **all** hold:
+
+1. `parent` is not the root;
+2. `parent.source_cgs_path` is set, is not the root's spec, lies inside `parent.absolute_path` (a nested `.cgs` discovery read in its
+   own directory), and `MountGuard.spec_project(spec)` is not `None` and is not `registry.project_name`;
+3. this tree does not write it: `parent.effective_private and not parent.effective_writable`;
+4. no tag pins it: `not targets_tag(parent)` (the predicate of TagPin F1, **not** `target_ref_kind is RefKind.TAG`, which a
+   `release load` also writes: `is_parent`'s own test is left as it is, for the public Parent).
+
+`ParentScale.of(tree, entry)` walks `parent_id` upward from `entry`, nearest first, once per entry (a `seen` set, as `_inherited`
+does), and returns the first ancestor that `is_scale_parent`. It returns `None` for the root, for an entry that `targets_tag`,
+and for a Parent itself: **the Parent resolves as it does today** (its declared `default_branch`, `4X`). The nearest scale Parent wins,
+so a scale Parent inside another resolves its own subtree and is itself resolved by the outer one. Its `project` is
+`MountGuard.spec_project(spec)`; its `branch` is the **bare** D it is read on, never a derived name: the declared `default_branch`
+of an outermost Parent (it is never written back, because the Parent is neither a guest nor private/local writable here), and, for
+a Parent nested in another scale Parent, the `declared` of its own resolution at the outer scale, else the outer `branch`
+(otherwise `cawaqs_4X` would compound to `p_cawaqs_4X`).
+
+### P3. The resolution (RULE; ticket section 2, point 2)
+
+`ParentScale.resolve` calls `resolve_propagated_ref(view, scale.branch, ref_kind=BRANCH, project_name=scale.project, twin=False,
+owner=<scale owner>, guest=<scale guest>, pinnable=<scale guest>, tree_default=<the Parent's spec default_branch>,
+nested_default=<MountGuard.spec_default_branch(entry.source_cgs_path)>, inherited=<D passed down below the Parent>)`, and returns the
+result with `source` replaced by `BranchSource.PARENT_SCALE` (`name`, `kind` and `declared` unchanged: `kind` is `None` for a
+private entry, so a move never rewrites it). It is a thin pass, with three things read at the Parent's scale and not the tree's:
+
+- **`view`** is the entry with the privacy the Parent's own spec declares: the root-first rule of `propagate_privacy`
+  (`tree/git_tree.py`) run from the Parent as a non-private root, over the chain of entries between the Parent and `entry`, on the
+  **declared** `private`/`writable` of each. It is handed in `propagated_private`/`propagated_writable` of a copy
+  (`dataclasses.replace`), so `effective_private`/`effective_writable` answer at the Parent's scale and the live entry is never
+  touched. The rule is **not** written a second time: `propagate_privacy`'s per-entry step becomes one function of `git_tree.py`
+  (`propagated_flags(declared, parent)`), called by both. `tree/git_tree.py` is therefore RULE's too, for that one extraction.
+- **`owner`** is the nearest nested Parent strictly between the scale Parent and `entry` that is a Parent at that scale (its private
+  repositories are filed under `<that Parent>_<project>`, as `MountGuard.owner` does), and `None` when the walk reaches the scale
+  Parent: its own declared mounts are the Parent's own, with no `<Parent>_` base. `twin` is always `False` (PD4).
+- **`inherited`** is the D the nearest ancestor below the Parent declares, walked as `_inherited` walks, but stopping at the scale
+  Parent, not the root. `ParentScale.resolve` walks it, recursing once per ancestor below the Parent (amended at G1, 2026-12-09: `GitTreeBranches._inherited` takes no `stop` argument).
+
+The table of ticket section 2, point 2 is the consequence, and the acceptance reproduces it: for `cawaqs` on `4X`, a public library
+`cawaqs_4X`, a private/local agentic mount `cawaqs_4X` (`private_local_branch("cawaqs", "4X")`), a private/distant mount its declared
+`default_branch`, `cawaqs` itself `4X`.
+
+`GitTreeBranches.target(repo, ref_name, *, ref_kind, level)` order, frozen:
+
+1. `targets_tag(repo)` with `ref_kind is RefKind.BRANCH`: the tag, as `resolve_propagated_ref` returns it today;
+2. `ref_kind is RefKind.BRANCH` and `ParentScale.of(self._tree, repo)` is not `None`: `ParentScale.resolve(...)`. **`ref_name` and
+   `level` are ignored**: a scale entry never follows the tree's branch;
+3. every other rule, unchanged (a move to a tag, the root, a guest, private/local, private/distant).
+
+(Amended at G1: `declare_targets` leaves `default_branch` as typed when the resolution carries a `declared` value, as for `REPO_DEFAULT`.)
+`declare_targets()` adds one disjunct to its test, `or ParentScale.of(self._tree, repo) is not None`, writes `target_ref_name` and (unless
+the source is `REPO_DEFAULT`) `default_branch` as for any entry, and sets `repo.scale_project = scale.project`. It sets the field for
+**every** entry `ParentScale.of` answers for, whether it resolves to a derived or a declared branch.
+
+### P4. It stays read-only (ticket section 2, point 3)
+
+Nothing new is written to stop a command: a scale entry is `effective_private and not effective_writable`, which every command already
+leaves alone (`branch create`, `checkout`, `merge`, `push`, `commit`, `pull --private`, `GitTreeBranches.project_branches`' `followers`,
+`NewBranch`). The tests of RULE and REPORT prove it, and a new test fails if one of them starts to touch it.
+`Installer._reaim_parents` skips it (`branches.guest(entry)` is false for a private entry). `ComplexGitSyncClient._assert_nested_discovery_complete` (`orchestre/client.py`, which builds `missing_branches`) leaves it out
+(`fell_back` needs `effective_writable`, `waits` needs `guest`), so **no `missing_branches` block, and no `branch create` line, offers
+anything for it**: that file is not touched.
+
+**A line the Parent lacks (PD5).** The existing fallback chain lands the entry on its `fallback_branch`, then `main`, `fallback_applied`
+is recorded, and the install goes on. Such an entry is **waiting**, not deviating: `GitTreeBranches.deviations` does not list an entry with
+`scale_project` set, `fallback_applied`, and an observed branch equal to its `fallback_branch` or `DEFAULT_BRANCH`, so neither `status`'s
+"split across branches" warning nor `Preflight._collect_branch_alignment_diagnostics` (a blocking error for `checkout`) names it.
+The fallback notice of P7 reports it instead. (RULE, in `git_tree_branch.py`.)
+
+### P5. What a `.gts` records (RECORD; ticket section 2, point 4, PD1)
+
+| Item | Value |
+|---|---|
+| `[[repo_state]]` key | `scale_project = "<project>"`, written by `RegistryTranslator.repo_state_dict` **only when `entry.scale_project` is set**; absent otherwise |
+| the hash | **not hashed**: `GtsDocument.repo_leaf` is untouched, like `private`/`writable`/`pinned_tag`, so no State hash of any snapshot moves |
+| `ref`, `commit_sha`, `default_branch`, `fallback_branch` | as today. The commit is the truth; the branch name is where discovery looks (the owner's ".gts philosophy") |
+| the loader | `RegistryTranslator.from_gts_document` in `tree/registry.py` (not `gts_document.py`, which holds no entry loader: it is left untouched unless the lane finds it needs it) sets `entry.scale_project = _as_optional_str(repo_state.get("scale_project"))`; a `1.4` `.gts` has no key and loads unchanged |
+| the schema | `SnapshotSchema.CURRENT = "1.5"` (`tree/snapshot_schema.py`), written by every snapshot this build writes (`document.schema_version`, outside the State's hash); `UNVERSIONED` stays `"1.1"`; a `1.0` to `1.4` snapshot loads unchanged; a build whose `CURRENT` is `1.4` refuses a `1.5` by name through `SnapshotSchema.check`, "written by a newer ComplexGitSync" (the sentence that exists today) |
+
+The reason for `1.5`, as for `1.3`: a `1.4` build reading such an entry would re-derive the bare `4X` at the tree's scale and re-aim
+it silently. `bootstrap <.gts>`, `release freeze` and `release load` restore and verify the entry by its **commit** through the paths
+that exist (`_pins_for`, `_apply_pin`, `ReleaseLink`): `_pins_for` aims each entry at its recorded `resolved_ref_name`, so a branch
+re-derived at the tree's scale is never used. Tests of the schema number are RECORD's.
+
+### P6. The pull (PD2)
+
+`pull` (`RestartOperation`, scope `ALL`) already runs `git pull --ff-only` on each repository's `target_ref_name`. A scale entry's target
+is the Parent's line, so a plain `pull` fast-forwards a followed line to the Parent's tip and does no more. It is read-only: nothing
+is merged, forced or written beyond the fast-forward, and a followed line that cannot fast-forward is reported by the existing refusal
+and left alone. `pull --private` (`RepoScope.PRIVATE`) never reaches it. No code is expected for it: the lane that proves it is REPORT,
+by a test in `tests/integration/test_parent_scale_report.py`.
+
+### P7. The words (REPORT owns the code; the texts are frozen here, word for word)
+
+REPORT adds, to `orchestre/reporting.py`, the lines for a tree and, to `orchestre/installer.py`, the install's call of them at the three
+sites that end an install (the same sites as `PinVerifier(...).verify`). `status` appends them after the `NestedHint` lines. Each is
+printed **once per Parent**, and every `{...}` is filled. `{parent}` is the Parent's entry `name`, `{project}` the `ScaleParent.project`,
+`{branch}` the `ScaleParent.branch`, `{count}` the number of entries `ParentScale.of` places under it, `{example}` the sorted-first
+target branch among them, `{path}` the Parent's absolute path.
+
+**The report line** (`info`, at the install's end and in `status`, once per Parent that has followed entries):
+
+```
+info: {parent} is read here, not written: its {count} nested repositories are read at the scale of {project}, on the branches its own install gives them for {branch} (for example {example}). Nothing in this tree moves or writes them.
+```
+
+**The fallback notice** (`warning`, once per Parent, when at least one of its entries has `fallback_applied`; `{names}` is the entries,
+comma-separated; `{wanted}` their `target_ref_name`; `{landed}` their `resolved_ref_name`; for entries that differ, one clause per
+`(wanted, landed)` pair, joined by `; `). The Parent's own command is the pair that `_assert_nested_discovery_complete` builds for a tree,
+spelled for the Parent's `{branch}`:
+
+```
+warning: {names} of {parent} have no branch {wanted} yet, so each was cloned on its fallback branch {landed}. This tree only reads {parent}, so it is for {project} to create it: in {path}, run
+  cgitsync branch create {branch} && cgitsync checkout {branch}
+```
+
+**The freeze hint** (`hint`, once per Parent, only when `GitRunner.tag_records(parent_path, "*")` names at least one tag that
+`GitRunner.ref_sha(parent_path, tag)` (it peels, `^{commit}`) shows equal to the Parent entry's `commit_sha`; `{tag}` is the **last**
+such name in sorted order; `{sha12}` is the commit's first twelve characters). It reads through the two existing queries, **no new
+`GitRunner` method**, and says nothing when no tag peels to the commit, or the Parent has no `commit_sha`:
+
+```
+hint: the commit of {parent} followed here, {sha12}, is held by its tag {tag}. To freeze the follow into a pin, type tag = "{tag}" on the {parent} entry of the .cgs: a tag is checked against its release root and never moves.
+```
+
+A pinned Parent prints none of the three (it is not a scale Parent). `--json`'s `status` payload is unchanged by REPORT (RECORD's field
+is not added to it) unless the lane reports that it needs to.
+
+### P8. What does not change
+
+Every derivation of the existing tests (guest, private/local, twin, `<Parent>_<Project>`, tag, a Parent of a public tree); this
+project's developer `.cgs`, where every entry has its branch today; a tree with no read-only nested Parent, whose `.gts` differs only by
+`schema_version`; any State hash; the path of FinalHTBSReady, where a typed tag wins outright.
+
+### P9. Ceilings, measured 2026-12-09 (`scripts/ceiling_baseline.json`, owner's call to raise)
+
+The check ratchets **loc** and **public symbols** per module; an import count is not ratcheted, only the `Imports:` header line must agree.
+A module with no baseline entry (`tree/mount_guard.py`, `tree/snapshot_schema.py`) is only held to the 500-line hard ceiling when new.
+A lane never raises a baseline: it reports the measured number.
+
+| Lane | Module | Baseline loc / public | Estimated raise |
+|---|---|---|---|
+| RULE | `tree/parent_scale.py` (new) | none | about 150 loc, 2 public (`ScaleParent`, `ParentScale`), under the 500-line hard ceiling |
+| RULE | `tree/git_tree_branch.py` | 470 / 4 | +30 loc (target, `declare_targets`, `deviations`, the `_inherited` stop) to about 500; no public symbol; header `Imports:` gains `parent_scale` |
+| RULE | `git_repo/git_branch.py` | 506 / 22 | +3 loc to 509 (the member, its docstring, its reason line); no public symbol |
+| RULE | `tree/git_tree.py` | 1211 / 27 | +4 loc (the extracted `propagated_flags`); one public symbol only if exported (27 to 28), else none |
+| RULE | `tree/mount_guard.py` | none | +20 loc, no ratchet; header `Imports:` gains `git_branch` |
+| RECORD | `git_repo/git_repo.py` | 409 / 15 | none: measured 399, the field fits inside the baseline |
+| RECORD | `tree/registry.py` | 482 / 1 | +5 loc to 487 |
+| RECORD | `tree/snapshot_schema.py`, `tree/gts_document.py` | none, 382 / 1 | none (a constant; `gts_document.py` untouched) |
+| REPORT | `orchestre/reporting.py` | 306 / 1 | +30 loc to 336, as a method of `Reporting` and one private helper class, no public symbol |
+| REPORT | `orchestre/installer.py` | 758 / 1 | +12 loc to 770 |
+
+The ticket's PD6 names `mount_guard.py` and `gts_document.py`: neither has a baseline to raise. `orchestre/client.py`, `restart.py`, `branch.py`,
+`preflight.py` and `git_runner.py` are untouched, so none is raised.
+
 ## Dead branches (BranchProtection M5)
 
 `tree/branch_findings.py` (`BranchWatch`, `BranchFinding`) finds a project branch that ended outside
