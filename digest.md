@@ -46,6 +46,15 @@ graph LR
 - A plan lists its problems before the `y`; a refused run writes nothing (S8). — `AdditionalSpecs.md` §4
 - Tests use the `test` KDF profile and temporary `ATCGS_UKEYS`, `ATCGS_REGISTER`, `ATCGS_TREES`, and never read or move the real `~/.cgs` (S9). — `AdditionalSpecs.md` §4
 
+## Code shape (frozen for DevSpecConformity, 2.0.0)
+
+- Never log, at any level, in a message, an argument or an exception text: a login, a password, an IDSEED, a private ssh key, UniversalKey bytes, a signature or an environment dictionary; a log line carries UIDs, public keys, fingerprints, paths, repositories, roles and counts only. — `AdditionalSpecs.md` §8.5, §4 (S1, S2)
+- `logging.getLogger(__name__)` in every module and handlers configured by `cli.py` only; `--quiet` drops `INFO` but never `WARNING`, `ERROR` or the `atcgs.audit` events; no log file; `print` only in `cli.py` and `prompter.py`. — `AdditionalSpecs.md` §8.5, `DevSpecs.md` §Logging
+- A password never crosses the Python API: `Gate` asks it through an injected `Prompter`, and its methods return the dict the command prints. — `AdditionalSpecs.md` §8.3, §4 (S1)
+- The command line is built with `argparse` from `Gate.ACTIONS` and `Gate.ALLOWED`, follows the CLI grammar (a layer or a command has subcommands or acts, never both), mirrors the `Gate` methods one-to-one, and an old spelling is refused with a one-line pointer, never aliased. — `AdditionalSpecs.md` §8.3, §8.4, `DevSpecs.md` §CLI Grammar
+- Code is class-first: `__all__` in every module, at most three behaviour classes per file, no module-level function that writes a file, and a lane imports only the names frozen in `AdditionalSpecs.md` §8.2; `pixi run check-oo` may never grow. — `AdditionalSpecs.md` §8.2, §8.6, `DevSpecs.md` §Object-Oriented Design
+- Tests live in `tests/unit/` (no subprocess, network, ssh or real `~/.cgs`) or `tests/integration/`; `pixi run test` runs both and `pixi run test-unit` the first. — `AdditionalSpecs.md` §8.6, `DevSpecs.md` §Testing
+
 ## The two levels of the spec tree
 
 - Every agentic topic has one shared pattern and at most one local fill-in, which opens with a `*Fills in:*` line and states only this project's choices. — `SpecTree.md` §2
@@ -65,7 +74,7 @@ graph LR
 - `cgitsync status`, from the tree's root, shows `errors=0`. — `atcgs-dev.md` §Before committing, step 3
 - A released change is bumped with `pixi run bump-version`, `patch` at least, with its CHANGELOG entry, in the same change; a break is a `MAJOR` from 1.14.0 on. — `.agent/.local/.dev/Versioning.md` §The scheme, shared Versioning §3
 - CI never writes a version, and a version field is never edited by hand. — `.agent/.distant/dev-sync/Versioning.md` §2, §6
-- A new verb, login operation, module, script or `.cgs` file gets its row in REFERENCE.md in the same change (`tests/test_docs.py`); the README stays a short front page. — `atcgs-dev.md` §Before committing, step 5
+- A new verb, login operation, module, script or `.cgs` file gets its row in REFERENCE.md in the same change (`tests/unit/test_docs.py`); the README stays a short front page. — `atcgs-dev.md` §Before committing, step 5
 
 ## Tickets
 
