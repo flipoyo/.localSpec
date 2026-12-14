@@ -47,6 +47,13 @@ graph LR
 - A machine level is given per twin (DEVX or USRX, group `devx-<account>` or `usrx-<account>`, account at most 27 characters); ORX comes only from the declaration's `[host] orx` list, never from a twin's level or a `[gate] level`. — `AdditionalSpecs.md` §8.13.1, §8.13.4
 - A USRX never reads `/data`: no mode or ACL of `/data/twin/<account>` names its group; sensitive data stay in `/var/twin/<account>`, and a twin's answer goes to `/home/<login>/twin/<account>` only. — `AdditionalSpecs.md` §8.13.2
 - Nothing private is published: `check-public` passes, `secrets/` stays encrypted, no real server's key, token or address is in clear in a tracked file. — `AdditionalSpecs.md` §5
+- The host inventory (`secrets/hosts.toml`, `secrets/hosts/<NAME>.toml`) lives in the git-crypt repository `adminSys-secrets`, mounted at `secrets/`; adminSys tracks nothing under `secrets/`, and no address is in clear in a tracked file, a commit message, the CHANGELOG or a ticket: a document writes `$HTB1`. — `AdditionalSpecs.md` §8.15.1, §8.15.7
+- A host name is an upper-case shell identifier (`NAME_RE`), never a reserved one; `asys hosts list` prints names and families and never an address; `asys hosts env` and `hosts.env` hold the addresses. — `AdditionalSpecs.md` §8.15.2, §8.15.4
+- `hosts.py` checks the guards in the frozen order (missing, then locked by the `\0GITCRYPT` header before any parse, then invalid); every refusal names `docs/04-secrets-git-crypt.md` and never repeats a value read from the file. — `AdditionalSpecs.md` §8.15.3
+- `~/.config/adminsys/hosts.env` is written mode `0600` in a `0700` directory, through a temporary file and `os.replace`; asys never edits `~/.bashrc`. — `AdditionalSpecs.md` §8.15.3, §8.15.5
+- adminSys writes no SSH `Host` block: genkey reads the same `hosts.toml` and writes them. — `AdditionalSpecs.md` §8.15.5
+- An unlocked clone of the secrets repository lives on the admin's own machine only, never on a host. — `AdditionalSpecs.md` §8.15.7 (D4), `docs/04-secrets-git-crypt.md`
+- The `secrets/**` rule of `.gitattributes` stays one release as a guard, then goes; nobody creates or pushes the secrets repository but the owner. — `AdditionalSpecs.md` §8.15.6, §8.15.7
 - Python work goes through `pixi`, never bare `pip`, `python -m pip` or `venv`. — `DevSpecs.md` §Python Environment and Package Management
 
 ## The two levels

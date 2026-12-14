@@ -16,8 +16,9 @@ and what is not. An agent needs the binding part of that in one place, with a
 **What you will find.** §1 what adminSys is. §2 the layout. §3 the OS boundary. §4 the
 public interface. §5 security rules. §6 the boundary with sshKeyGen, atCGS and
 ComplexGitSync. §7 where the details live. §8 the frozen interfaces of ticket
-`AsPackage` (layout, command line, classes, fakes, the files each lane owns), and §8.13 the host
-levels and data places of ticket `HostLevels`.
+`AsPackage` (layout, command line, classes, fakes, the files each lane owns), §8.13 the host
+levels and data places of ticket `HostLevels`, and §8.15 the host inventory of ticket
+`HostInventory`.
 
 **Who it is for.** The Dev agent working in `bin/`, `common/`, `lib/`, `os/`, and the
 orchestrator quoting its work.
@@ -1029,3 +1030,226 @@ guard.
 D4's traverse-only path is how the twin's account reaches the leaf when a home is `0700`: the
 account gets `--x` and nothing else on `/home/<login>` and `/home/<login>/twin`, and the
 home's group `<login>` is the person's own private group (the default of `useradd`).
+
+### 8.15 The host inventory
+
+*Frozen: 2026-12-14, by the orchestrator of ticket `HostInventory` (its F0). Names,
+signatures, formats and refusal texts, no logic. Lane IV codes `src/adminsys/hosts.py`
+against §8.15.2 to §8.15.5, and lane SC writes the secrets repository's first content and
+the docs against §8.15.1 and §8.15.6. sshKeyGen's request cites §8.15.1. Owner answers of
+2026-12-14 (D1 to D4) are settled in §8.15.7. (There is no §8.14: the number is not used.)*
+
+```mermaid
+graph TD
+    REPO["secrets repository adminSys-secrets<br/>git-crypt, mounted at secrets/"] --> HT["secrets/hosts.toml"]
+    REPO --> HD["secrets/hosts/NAME.toml"]
+    HT -->|"hosts.load_inventory"| INV["dict name to Host"]
+    INV -->|"asys hosts list"| L["names and families"]
+    INV -->|"asys hosts env"| E["export NAME=address"]
+    E -->|"--write"| F["~/.config/adminsys/hosts.env<br/>0600, sourced by ~/.bashrc"]
+    HT -.->|"read, never written"| GK["genkey (sshKeyGen)<br/>writes the Host blocks"]
+```
+
+#### 8.15.1 The files
+
+The inventory lives in a repository of its own, `adminSys-secrets`, encrypted by git-crypt
+and mounted by `.config/asys-dev-beta.cgs` at `secrets/` as `private/local`. adminSys
+tracks nothing under `secrets/` (`.gitignore`). The reader works on any directory with this
+layout, so a test uses a fixture directory.
+
+`secrets/hosts.toml`: **one table per host**, the table name being the host's name.
+
+```toml
+[HTB1]                      # name: upper case, a valid shell identifier (8.15.2)
+address = "192.0.2.10"      # hostname, IPv4 or IPv6 literal; documentation range here
+port    = 22                # optional, 1 to 65535, default 22
+login   = "admin"           # the account used to reach it
+family  = "rhel"            # "rhel" or "debian"
+```
+
+| Key | Required | Rule |
+|---|---|---|
+| table name | yes | `NAME_RE`, at most 32 characters, not in `RESERVED_NAMES`; already upper case (no folding) |
+| `address` | yes | non-empty string of `A-Z a-z 0-9 . : -` only (so no space, quote, `$`, `;` or backtick); at most 253 characters |
+| `port` | no | integer, 1 to 65535; default `22`; a string or a boolean is refused |
+| `login` | yes | `^[a-z_][a-z0-9_-]{0,31}$` |
+| `family` | yes | one of `FAMILIES = ("rhel", "debian")` |
+
+Any other key, any non-table top-level entry and an empty file are refused. A host is
+**never** declared twice (TOML itself refuses a repeated table).
+
+`secrets/hosts/<NAME>.toml`: the declaration of host `NAME`, one file per host, the
+`GATE.toml` of §8.13 and `gate/schema.py`. This section fixes only the **path**
+(`declaration_path`); what a declaration holds is HostTakeover's. A host without a
+declaration file is a valid inventory entry. The file may hold no address of another host.
+
+The admin's own `secrets/README.md` is the repository's one clear file, with `.gitattributes`.
+**No address, in clear, in any tracked file of adminSys, in a commit message, in the
+CHANGELOG or in a ticket**: a public document writes `$HTB1`. Fixtures and examples use only
+the documentation ranges `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` and `2001:db8::/32`.
+
+#### 8.15.2 Names
+
+A name matches `NAME_RE = ^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`, so it is a valid shell identifier
+and can be exported as it stands. It is refused when it is in `RESERVED_NAMES` (`PATH`,
+`HOME`, `SHELL`, `USER`, `LOGNAME`, `PWD`, `OLDPWD`, `IFS`, `TERM`, `LANG`, `EDITOR`,
+`DISPLAY`) or starts with `BASH`, `LD_` or `SSH_`, which a shell or a library reads. `HTB1`
+and `MOLO1` are the names of the proof of concept.
+
+#### 8.15.3 The Python interface (`src/adminsys/hosts.py`, lane IV)
+
+```python
+from __future__ import annotations
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from adminsys.core.errors import AdminSysError
+
+DOC = "docs/04-secrets-git-crypt.md"          # named by every refusal about secrets/
+ENV_DIR_VAR = "ADMINSYS_SECRETS"              # overrides default_secrets_dir(); tests, relocated mounts
+HOSTS_FILE = "hosts.toml"
+DECLARATIONS_DIR = "hosts"
+FAMILIES: tuple[str, ...] = ("rhel", "debian")
+DEFAULT_PORT = 22
+LOCKED_MAGIC = b"\x00GITCRYPT"                # first bytes of a file git-crypt has not decrypted
+NAME_RE: re.Pattern[str]                      # 8.15.2
+RESERVED_NAMES: frozenset[str]                # 8.15.2
+ENV_FILE_MODE = 0o600
+ENV_DIR_MODE = 0o700
+
+class InventoryError(AdminSysError): ...                       # base; the CLI prints it, exit 1
+class SecretsMissing(InventoryError): ...                      # no secrets/, empty, or no hosts.toml
+class SecretsLocked(InventoryError): ...                       # hosts.toml (or a declaration) is still git-crypt ciphertext
+class InventoryInvalid(InventoryError): ...                    # TOML or schema refusal
+
+@dataclass(frozen=True)
+class Host:
+    name: str
+    address: str = field(repr=False)          # never in repr, so a traceback or a log never shows it
+    port: int
+    login: str
+    family: str                               # one of FAMILIES
+
+def default_secrets_dir() -> Path: ...        # $ADMINSYS_SECRETS if set, else <repository root>/secrets,
+                                              # the root being the parent of src/ (Path(__file__).parents[2])
+def is_locked(path: Path) -> bool: ...        # True when the file starts with LOCKED_MAGIC; False when absent
+def load_inventory(secrets_dir: Path | None = None) -> dict[str, Host]: ...
+def declaration_path(name: str, secrets_dir: Path | None = None) -> Path: ...
+def render_list(hosts: Mapping[str, Host]) -> str: ...
+def render_env(hosts: Mapping[str, Host]) -> str: ...
+def env_file_path() -> Path: ...              # Path.home() / ".config" / "adminsys" / "hosts.env"
+def write_env_file(hosts: Mapping[str, Host], path: Path | None = None) -> Path: ...
+```
+
+**The order of the guards of `load_inventory`** (first one that fails raises; none reads a
+later file):
+
+1. `secrets_dir` (default `default_secrets_dir()`) is not a directory, or holds no entry
+   at all (an empty mount point): `SecretsMissing`.
+2. `secrets_dir/hosts.toml` is not a regular file: `SecretsMissing`.
+3. `is_locked(hosts.toml)`: `SecretsLocked`. This is checked **before** any parse, because
+   ciphertext is not TOML and must never be reported as a syntax error.
+4. The bytes are not UTF-8 or not TOML: `InventoryInvalid`.
+5. The table is empty, a top-level entry is not a table, a name breaks 8.15.2, a key is
+   unknown, missing or breaks 8.15.1: `InventoryInvalid`, tables checked in sorted name order.
+
+The result is a `dict` whose keys are in sorted order. `declaration_path(name)` checks
+`NAME_RE` (`InventoryInvalid`), then that `secrets_dir/hosts/<name>.toml` exists
+(`SecretsMissing`) and is not locked (`SecretsLocked`), and returns the path; it does not
+parse it and does not check that `name` is in the inventory. No function creates, edits or
+deletes anything under `secrets/`.
+
+**Refusal messages** (frozen; `<dir>` is the secrets directory, never an address; each
+message is one line and **names `docs/04-secrets-git-crypt.md`**, the tests assert both
+the class and `DOC in str(exc)`):
+
+| Class | Text |
+|---|---|
+| `SecretsMissing` | `host inventory missing: <path> is not there or is empty; mount the secrets repository at secrets/ (see docs/04-secrets-git-crypt.md)` |
+| `SecretsLocked` | `host inventory locked: <path> is still encrypted by git-crypt; unlock the secrets repository on this machine (see docs/04-secrets-git-crypt.md)` |
+| `InventoryInvalid` | `host inventory invalid: <path>: <reason> (see docs/04-secrets-git-crypt.md)` |
+
+`<path>` is the file or directory that failed; `<reason>` names the host and the key
+(`[HTB1] port: must be an integer from 1 to 65535`) and **never repeats a value read from
+the file** (no address in an error, a log or a traceback). A `tomllib` error is reported by
+its position only (`line 3, column 5`), never by its text.
+
+**Rendering.** `render_list` returns one line per host, `NAME  family`, the two columns
+separated by two spaces, names padded to the longest, no trailing newline, the empty string
+for an empty mapping; no address, no port, no login. `render_env` returns one line per
+host, `export NAME=<address>` with the address passed through `shlex.quote`, in sorted
+order, no trailing newline. `write_env_file` writes `# written by asys hosts env --write;
+overwritten at every run, do not edit`, then the lines of `render_env`, then a newline.
+
+**`write_env_file`** creates the directory (and its parents) with mode `0700`, and
+`chmod`s an existing one to `0700` only when `path` is the default; it writes a temporary
+file in the same directory opened with `os.open(..., O_WRONLY | O_CREAT | O_EXCL, 0o600)`,
+then `os.replace`s it over the target, so the file never exists with a wider mode and a
+reader never sees half of it. It returns the path. The whole file is rewritten at each run:
+a removed host disappears from it. It never touches `~/.bashrc`.
+
+#### 8.15.4 The command line (`cli.py`, lane IV)
+
+```python
+def cmd_hosts(args: argparse.Namespace) -> int: ...   # dispatches on args.hosts_action
+```
+
+| Command | Does |
+|---|---|
+| `asys hosts list` | prints `render_list(load_inventory(...))`; exit 0 |
+| `asys hosts env` | prints `render_env(...)` on stdout, nothing else, so `eval "$(asys hosts env)"` works; exit 0 |
+| `asys hosts env --write` | calls `write_env_file`; prints on stdout only `wrote <path>` and, on stderr, the one line to put in `~/.bashrc` (`[ -f ~/.config/adminsys/hosts.env ] && . ~/.config/adminsys/hosts.env`); no address on either stream |
+| `asys hosts ... --secrets PATH` | `--secrets` belongs to `hosts` and precedes the action; it replaces `default_secrets_dir()` (tests, a mount elsewhere) |
+
+- No root needed, and none asked: these commands change nothing on the machine, only the
+  admin's own `~/.config/adminsys/`.
+- The subparser is `hosts`, with a required `hosts_action` among `list` and `env`; `hosts`
+  alone is a usage error (exit 2).
+- Every `InventoryError` is an `AdminSysError`: `main` prints `asys: error: <message>` on
+  stderr and exits **1**, with no traceback and nothing on stdout. A refusal never prints
+  a partial list.
+- `asys --help` lists `hosts`; the `help` of `hosts` says that it needs the unlocked
+  secrets repository.
+
+#### 8.15.5 How the names reach a shell, and genkey
+
+`~/.config/adminsys/hosts.env` holds `export` lines and is sourced by the admin's
+`~/.bashrc` (one line, shown by `--write`, added by the admin by hand), so a shell starts
+without running `asys` and without needing the secrets repository unlocked. The file is
+the only place an address is written in clear on the admin's machine, and it has mode `0600`
+in a `0700` directory. It is refreshed by running `asys hosts env --write` again after the
+inventory changed.
+
+sshKeyGen's genkey reads the same `secrets/hosts.toml` (§8.15.1) to write its own `Host`
+blocks. **adminSys writes no SSH `Host` block**, no `known_hosts` entry and no
+`~/.ssh/config`. A document writes `ssh $HTB1`, `scp file $MOLO1:` or `ssh htb1`, never the
+address.
+
+#### 8.15.6 Files and promises
+
+- Frozen across lanes: §8.15.1 (the TOML format and the key rules), the names, signatures,
+  constants and the refusal texts of §8.15.3, the CLI of §8.15.4. IV never edits
+  `.config/`, `.gitignore`, `.gitattributes`, `docs/` or `secrets/`; SC never edits `src/`
+  or `tests/`.
+- `tests/test_hosts.py` builds its inventory in `tmp_path` from documentation addresses (or
+  from placeholders assembled at run time), never reads the real `secrets/`, and sets
+  `HOME` with `monkeypatch` before any `env_file_path()` call. A locked fixture is a file
+  whose first bytes are `LOCKED_MAGIC`.
+- The guards of §8.11 row 13 and 18 apply to `hosts.py`: no OS-specific name (`rhel` and
+  `debian` as family labels are not one), no `token`, `ukey`, `private key` or `universal key`
+  in a name or a string; the docstring may say "git-crypt".
+- `secrets/**` stays in adminSys's `.gitattributes` for **one release** as a guard, with
+  `secrets/README.md` marked readable; it is removed in the release after `HostInventory`
+  (planned in the CHANGELOG), once nothing is tracked under `secrets/` any more.
+- Acceptance rows 1 to 6 of the ticket: IV gives row 3 (with a real host, by the owner)
+  and row 4; SC gives rows 1, 2 and 6; row 5 is the gate.
+
+#### 8.15.7 The owner's decisions, settled (2026-12-14)
+
+| # | Decision | Settled as |
+|---|---|---|
+| D1 | How the names reach a shell | `asys hosts env --write` writes `~/.config/adminsys/hosts.env` (`0600`, directory `0700`), sourced by `~/.bashrc`; plain `asys hosts env` prints the `export` lines; `asys hosts list` prints names and families, never an address |
+| D2 | The repository | `adminSys-secrets`, same forge and account as adminSys's private repositories; **the owner creates it**, no agent creates or pushes a repository; mounted at `secrets/` as `private/local` |
+| D3 | adminSys's own `secrets/**` rule | kept one release as a guard in `.gitattributes`, then removed |
+| D4 | Where an unlocked clone lives | on the admin's own machine only, never on a host: a host holds its own declaration, handed over by the run, not the addresses of the others |
