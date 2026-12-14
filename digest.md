@@ -49,7 +49,7 @@ graph LR
 
 - Every agentic topic has one shared pattern and at most one local fill-in; a fill-in opens with a `*Fills in:*` line and states only the project's choices, never the pattern again. — `SpecTree.md` §2
 - A rule goes in this digest, and a mount or spec file in `AgenticManifest.md`, in the same change that adds it. — `SpecTree.md` §3–§5
-- Never write in `.agent/.distant/`, `htas/`, `cawaqs/` or the `ComplexGitSync/` checkout from this tree: all are read-only here. — `AgenticManifest.md` §Mounts, `AdditionalSpecs.md` §3
+- Never write in `.agent/.distant/`, `cawaqs/` (with its libraries) or the packages under `.pixi/` from this tree: all are read-only here. — `AgenticManifest.md` §Mounts, `AdditionalSpecs.md` §3
 - An open ticket is cited by name, never by path, because finishing it renames it. — `TICKETLIFECYCLE.md` §2.2
 - An agent never writes a ticket in another Operating Space; it writes it in `DevTickets/dependencies/<OSp>/`, and only the owner's `transfer ticket` moves it. — `TICKETLIFECYCLE.md` §1.2
 - Every owner command `pixi run agentic --help` lists has its orders in `CLAUDE.md`, and the reverse; `pixi run agentic --check` fails otherwise. — `SpecTree.md` §5.6, §8

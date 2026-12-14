@@ -43,10 +43,30 @@ graph LR
 | Component | Repository | In HTBS |
 |---|---|---|
 | HTBS root | `github:flipoyo/HydrologicalTwinBetaSeries` | The project, writable: `.config/`, `src/`, `tests/`, `pixi.toml` |
-| HTAS | `github:flipoyo/HydrologicalTwinAlphaSeries`, `HT-BETA` | Read-only at `htas/`, `nested_config = "disabled"` |
-| Forward model | `gitlab:cawaqs/cawaqs` and its libraries | Read-only at `cawaqs/`, its libraries from its own `.config/cawaqs.cgs` (HtbsFirstSpecs D3) |
+| HTAS | `github:flipoyo/HydrologicalTwinAlphaSeries` | A Pixi dependency of the default environment, pinned by `rev` in `pixi.toml` (§1.1); not mounted |
+| Forward model | `gitlab:cawaqs/cawaqs` and its libraries | Read-only at `cawaqs/`, pinned by the tag `cawaqs-4.4.3`, its libraries from its own `.config/cawaqs.cgs` (HtbsFirstSpecs D3) |
 | Invariant DATA | not mounted yet | Comes with a resimulation space (§5) |
-| ComplexGitSync | the `dev` Pixi dependency, and a read-only mount in the dev space | The tool that recomposes the spaces |
+| ComplexGitSync | `github:flipoyo/ComplexGitSync` | The tool that recomposes the spaces: the `dev` Pixi dependency, pinned by the tag `ComplexGitSync-9.6.0`; not mounted |
+
+### 1.1 The pins
+
+`pixi.lock` is the one record of a package version; the tree mounts only what
+HTBS must read as files. Each pin below is moved only with its row, in the
+same change. A `rev` says which commit, not which version: the memory ledger
+(`flipoyo/.memory`, branch `ComplexGitSync_<Project>_<branch>`) links it to a
+state and a SemVer. Look it up with:
+
+```bash
+git -C .cgitsync/.memory fetch -q origin ComplexGitSync_<Project>_<branch>
+git -C .cgitsync/.memory grep -l <full-sha> FETCH_HEAD -- state      # the states that hold the commit
+git -C .cgitsync/.memory grep -l <state-hash> FETCH_HEAD -- lgr      # the ledger entries that name them
+```
+
+| Dependency | Pin | SemVer | Memory branch | State | Recorded |
+|---|---|---|---|---|---|
+| ComplexGitSync | tag `ComplexGitSync-9.6.0`, `28a271e` | 9.6.0 | `ComplexGitSync_ComplexGitSync_HT-BETA` | `f2a63b0b…` | 2026-12-09T14:43:08Z, `commit`, cgitsync 9.6.0 |
+| HTAS | `rev` `705888a` | 1.2.5 | `ComplexGitSync_HydrologicalTwinAlphaSeries_HT-BETA` | `d60d8d3a…` (ledger entry 72) | 2026-12-09T22:50:38Z, `commit` |
+| CaWaQS | tag `cawaqs-4.4.3`, `36a6c91` | 4.4.3 | its own ledger | the tag's release root `f514cd94…` | frozen 2026-12-09 with cgitsync 9.6.0 |
 
 ## 2. The Operating Spaces
 
@@ -55,8 +75,8 @@ leaf of the root, and only CaWaQS nests its own `.cgs` (D3).
 
 | File | Installs |
 |---|---|
-| `htbs.cgs` | The product tree: root, HTAS, CaWaQS, the memory |
-| `htbs-dev-beta.cgs` | The same, plus ComplexGitSync, `.omniscience` and the agentic mounts |
+| `htbs.cgs` | The product tree: root, CaWaQS, the memory |
+| `htbs-dev-beta.cgs` | The same, plus `.omniscience` and the agentic mounts |
 
 `htbs-resim-synthcase1.cgs`, the space that resimulates `ht-synthcase-1`, is
 planned by HtbsFirstSpecs and does not exist yet.
@@ -65,7 +85,7 @@ planned by HtbsFirstSpecs and does not exist yet.
 
 - HTBS writes only its root, `.cgitsync/.memory`, `.omniscience` and
   `.agent/.local/*`.
-- **A space never writes into another project.** HTAS, CaWaQS, its libraries
+- **A space never writes into another project.** CaWaQS, its libraries
   and the invariant DATA are mounted `private = true` without `writable`:
   never committed, pushed or tagged from HTBS. Work they need is a ticket in
   `DevTickets/dependencies/<project>/`.
@@ -88,6 +108,5 @@ commands that `pixi run agentic --help` lists, with their orders in
 
 - HtbsFirstSpecs D4 (ht-synthcase-1's line), D5 (where a resimulation's
   exports go), D7 (what "bit for bit" means).
-- Whether HTAS, ComplexGitSync and CaWaQS move from mounts to Pixi
-  dependencies pinned by tag (short ticket
-  `htbs-version-skew-and-pixi-rebalance`).
+- Packaging CaWaQS, which would remove its 19 repositories from the tree:
+  CaWaQS's work, not HTBS's.
