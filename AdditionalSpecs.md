@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S9 that every change must keep.
+atCGS, and the security rules S1 to S10 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -30,6 +30,8 @@ choosing a version level, read §2.
 ```mermaid
 graph TD
     CLI["genkey<br/>cli.py: arguments and printing"] --> KG["KeyGen<br/>keygen.py: all the logic"]
+    CLI --> GC["GitCrypt<br/>gitcrypt.py"] --> KG
+    CLI --> HO["read_host<br/>hosts.py"] --> KG
     API["Python caller<br/>from sshKeyGen import KeyGen"] --> KG
     KG --> SSH["~/.ssh<br/>key files, ssh config"]
     KG --> AG["ssh-agent<br/>stdin, nothing on disk"]
@@ -51,14 +53,34 @@ except inside the frozen derivation strings of §5.
 
 | Module | Holds | Rule |
 |---|---|---|
-| `src/sshKeyGen/keygen.py` | `KeyGen`, `SshKey`, the errors (`KeyGenError`, `PolicyError`, `UniversalKeyError`), the policy checks, `derive`, `__version__` | All the logic. One module, so atCGS can vendor it whole |
-| `src/sshKeyGen/cli.py` | The `genkey` parser | Collects arguments, reads secrets, prints. No logic: every action is a `KeyGen` call |
+| `src/sshKeyGen/keygen.py` | `KeyGen`, `SshKey`, the errors (`KeyGenError`, `PolicyError`, `UniversalKeyError`), the policy checks, `derive`, `__version__`, the UniversalKey and the crypt store, the ssh config | All the key logic. It imports neither `gitcrypt` nor `hosts`, so atCGS can still vendor it whole |
+| `src/sshKeyGen/gitcrypt.py` | `GitCrypt`, `GitCryptError`, `LockReport` | Runs `git-crypt`: bytes in, bytes out, knows nothing of the store. Imports `keygen`, never the reverse |
+| `src/sshKeyGen/hosts.py` | `HostEntry`, `read_host` | Reads the host inventory (§1.1). Imports `keygen` and `gitcrypt`, never the reverse |
+| `src/sshKeyGen/cli.py` | The `genkey` parser | Collects arguments, reads secrets, prints. No logic: every action is a `KeyGen`, `GitCrypt` or `read_host` call |
 | `src/sshKeyGen/__main__.py` | `python -m sshKeyGen` | Calls `cli.main` |
 | `genkey.sh` | A shim for the old Bash script | Calls `genkey`; removed when the owner says so (KeyGenPackage D6) |
 
 `tests/test_sshkeygen.py` runs in a temporary `$HOME` and a private ssh-agent
 (`tests/conftest.py`), so the suite never touches the real ones. `tests/vectors.toml` is
 the shared test-vector file of §3 (C6).
+
+### 1.1 The host inventory (frozen 2026-12-14, ticket GitCryptKeys)
+
+adminSys's `secrets/hosts.toml`, frozen in adminSys's AdditionalSpecs §8.15.1 (read there
+2026-12-14; genkey only reads it). **One table per host**, the table name upper case, written
+exactly like this (documentation addresses only):
+
+```toml
+[HTB1]
+address = "192.0.2.10"   # required: A-Z a-z 0-9 . : - only, at most 253 characters
+port    = 22             # optional: integer 1 to 65535
+login   = "admin"        # required: ^[a-z_][a-z0-9_-]{0,31}$
+family  = "rhel"         # adminSys's ("rhel" or "debian"); genkey reads it and ignores it
+```
+
+`genkey --server htb1` looks up the table `HTB1`: the name is upper-cased, never folded the
+other way. Any other key is ignored by genkey (adminSys refuses it). If adminSys changes §8.15.1,
+`read_host` follows in the same release of both.
 
 ## 2. The public interface
 
@@ -67,9 +89,42 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`), every documented option, the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
-| **The files written** | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, and the UniversalKey file (§3) |
+| **The files written** | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
+
+**The crypt commands** (frozen 2026-12-14). Each takes a work tree, `.` by default;
+`crypt-lock` takes a folder. Each that reads or writes the store asks for the master password
+(S6). `crypt-init [REPO]` runs `git-crypt init`, exports the key into memory and stores it under
+the repository's name; `crypt-add [REPO]` does the same for a repository already unlocked;
+`crypt-unlock [REPO]` takes the key from the store and runs `git-crypt unlock`, the key on its
+stdin; `crypt-lock [DIR]` asks no password, runs `git-crypt lock` in every unlocked work tree
+under `DIR`, skips and names one with uncommitted changes (never `--force`), and prints what
+remains on the machine, and exits 1 when it skipped a tree (its key is still on disk; owner, 2026-12-14); `list` also prints the store's names, one per line, as
+`<name>\tgit-crypt`. `--name OWNER/NAME` overrides a repository's name, which is otherwise
+`OWNER/NAME` from the path of its `origin` remote, whatever the URL's form; no `origin` and no
+`--name` is refused. On `create --server`, `--hosts-file PATH` takes address, port and login from
+the host's entry, `--address A [--port P]` gives them without a file; `--hosts-file` with
+`--address` or `--port` is refused.
+
+**Frozen interfaces** (the Python names, signatures and texts; a change is a new ticket):
+
+| # | Frozen |
+|---|---|
+| I1 | the store, in `keygen.py`: `CRYPT_INFO = b"gk/crypt/v1"`; `KeyGen.crypt_path() -> Path`; `KeyGen.crypt_names() -> list[str]`; `KeyGen.crypt_get(name: str) -> bytes` (`KeyGenError` if absent); `KeyGen.crypt_add(name: str, key: bytes) -> Path` (refuses a held name with `KeyGenError`; S5). The payload: `[{"name": "<OWNER/NAME>", "key": "<base64 of git-crypt's exported key>"}]`. `universal_seal` and `universal_open` become one helper that takes the purpose (info string); the UniversalKey's bytes do not change |
+| I2 | git-crypt, in `gitcrypt.py`: `class GitCryptError(KeyGenError)`; `@dataclass(frozen=True) class LockReport` with `locked: list[Path]`, `skipped: list[tuple[Path, str]]` (path and reason) and `remaining: list[str]` (what stays on the machine, one line each: the sealed files under `~/.cgs/.ukey`, ssh keys in the agent, and every skipped tree); static methods of `GitCrypt`: `repo_name(work_tree: Path) -> str`, `is_unlocked(work_tree: Path) -> bool`, `is_encrypted(path: Path) -> bool` (first bytes `\0GITCRYPT\0`; False when absent), `init(work_tree: Path) -> bytes` (the exported key), `export(work_tree: Path) -> bytes`, `unlock(work_tree: Path, key: bytes) -> None`, `lock_all(directory: Path) -> LockReport`. The key travels on `git-crypt`'s stdin; git-crypt's stderr is passed on truncated, never the key (S6, S10) |
+| I3 | the inventory, in `hosts.py`: `@dataclass(frozen=True) class HostEntry` with `name: str`, `address: str` (`repr=False`), `port: int \| None`, `login: str`; `read_host(path: Path, server: str) -> HostEntry`. It raises `KeyGenError` before anything is written, for: a missing file; a file still encrypted (message tells `genkey crypt-unlock <its repository>` first); a name the file does not hold (the message lists the names, never an address); an address with a space, a quote or a leading `-`, or outside the characters of §1.1; a port outside 1 to 65535. No message repeats an address |
+| I4 | the server block, in `keygen.py`: `ssh_config(..., address: str = "", port: int \| None = None)` and `add_ssh_config(..., address: str = "", port: int \| None = None)`, keyword arguments. With an address, the block is `Host <server>`, `HostName <address>`, `Port <port>` (only when given), `User <login>` (only when given), `IdentityFile`, `IdentitiesOnly yes`. If `~/.ssh/config` sits inside a git work tree and an address is given, nothing is written, `KeyGenError` is raised, and the message prints the block to paste by hand. An existing `Host` block is never changed: genkey says so and prints the `HostName` and `Port` lines to set. Without the new arguments, every block, name and message is 1.0.0's, byte for byte |
+
+**Added by the lanes, not frozen as public** (W1, 2026-12-14): `check_address(address) -> str` and
+`check_port(port) -> int` in `keygen.py` (they raise `KeyGenError`; the address check there is the
+loose one for `--address`: no space, control character or quote, no leading dash; `read_host` and
+the CLI apply the inventory's stricter character set of §1.1), and `KeyGen.crypt_seal_key()`. They
+are module or method helpers, not in `__all__`, so they may change without a version level.
+`crypt_add` also refuses an empty name or key and a store folder inside a git work tree (S5).
+`crypt-unlock` always prints the S10 warning on stderr before it runs, since genkey cannot know
+whether the machine is the owner's. `hosts.py` does not need `gitcrypt.py`: it recognises an
+encrypted file by its first bytes itself.
 
 A key file, a config block or a UniversalKey written by an older release must still be read by
 a newer one, unless the change is a `MAJOR`; the CHANGELOG entry says what breaks, and what
@@ -83,7 +138,7 @@ A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
 |---|---|
 | C1 | `derive(login, password, profile)` returns atCGS's IDSEED: salt `atCGS/id/v1/<profile>/<login>`, the same Argon2id costs, NFC normalisation |
 | C2 | The KDF profiles are `real` and `test`, with atCGS's costs; `ATCGS_KDF_PROFILE` is honoured |
-| C3 | Every other secret is `HKDF(IDSEED, info = "gk/<purpose>/v1/…")`; the purposes are `passphrase` and `ssh` |
+| C3 | Every other secret is `HKDF(IDSEED, info = "gk/<purpose>/v1/…")`; the purposes include `passphrase`, `ssh` and `crypt` (the crypt store's own, which atCGS never derives or opens) |
 | C4 | `KeyGen` can return its keys as objects with `repo`, `role`, `private`, `public` (atCGS's `SshKey` shape) and touch no file |
 | C5 | sshKeyGen imports nothing from atCGS; atCGS will import `sshKeyGen` |
 | C6 | `tests/vectors.toml` (login, password, profile `test` → IDSEED, UID) is checked by both repositories |
@@ -96,6 +151,15 @@ a 12-byte nonce, then ChaCha20-Poly1305 under `HKDF(IDSEED, "atCGS/glyph/v1")`, 
 the size of its level (8 192 bytes at level 0, four times more per level, up to level 4,
 2 MiB). The length names the level; a file grows and never shrinks. `tests/fixtures/` holds
 files written by atCGS (levels 0 and 1) and by genkey 0.4.3, and the tests open them.
+
+**The crypt store** is a second file, `~/.cgs/.ukey/<UID>.crypt.ukey` (or
+`$ATCGS_UKEYS/<UID>.crypt.ukey`), the git-crypt keys of the user's repositories. Its bytes
+follow the UniversalKey's layout (magic `CGSG`, version 1, 12-byte nonce, ChaCha20-Poly1305,
+the same five levels, grows and never shrinks) but are sealed under its own key,
+`HKDF(IDSEED, "gk/crypt/v1")`, so it never opens as a UniversalKey. **atCGS never opens it**:
+its `adopt` skips it, `universal_open` refuses it (tested), and its `reseal` never touches it.
+So adding it is a `MINOR`, and atCGS is told by a dependency ticket, for its record only.
+
 atCGS still reads `~/.cgs/.glyph/` until its own rename (DevTickets `dependencies/atCGS`).
 
 ## 4. The security rules
@@ -115,6 +179,7 @@ something is. Each has a test or a documented check.
 | S7 | A lost store is a revocation procedure: the public keys on each provider are the list |
 | S8 | A flipped bit and a wrong password are refused; no private key appears in clear in the store; two stores of one user differ |
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
+| S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is) |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
@@ -141,7 +206,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
   byte, the level sizes. They are inside every file; changing one makes every existing file
   unreadable, so a new value is a new version, with the old one still read. Its name and
   place (`.ukey`, `ATCGS_UKEYS`) are names, and moved on 2026-12-01 (owner).
-- The HKDF info strings (`PASSPHRASE_INFO = b"gk/passphrase/v1"`, and every `gk/…/v1`):
+- The HKDF info strings (`PASSPHRASE_INFO = b"gk/passphrase/v1"`, `CRYPT_INFO = b"gk/crypt/v1"`, and every `gk/…/v1`):
   they are inside every derived passphrase. Renaming them makes every exported key file
   unreadable. A new derivation gets a new string (`…/v2`), and the old one stays readable.
 - C1's salt string and Argon2id costs.

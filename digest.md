@@ -30,9 +30,12 @@ graph LR
 
 ## What this package is
 
-- One package, `sshKeyGen`, one class, `KeyGen`, holding all the logic; one command, `genkey`, which only collects arguments, reads secrets and prints. — `AdditionalSpecs.md` §1
+- One package, `sshKeyGen`; `keygen.py` (class `KeyGen`) holds the key logic, the UniversalKey, the crypt store and the ssh config, and imports neither `gitcrypt.py` (class `GitCrypt`, runs git-crypt) nor `hosts.py` (`read_host`, reads the inventory), which import it; one command, `genkey`, which only collects arguments, reads secrets and prints. — `AdditionalSpecs.md` §1
 - The names `gk` and GLYPH are never used again, except inside frozen bytes: the `gk/…/v1` and `atCGS/glyph/v1` HKDF info strings. The UniversalKey file is `~/.cgs/.ukey/<UID>.ukey` (`ATCGS_UKEYS`). — `AdditionalSpecs.md` §1, §3, §5
 - A UniversalKey of any level (0 to 4) opens, a file grows and never shrinks, and the files in `tests/fixtures/` (atCGS's, genkey 0.4.3's) must keep opening. — `AdditionalSpecs.md` §3
+- The crypt store `~/.cgs/.ukey/<UID>.crypt.ukey` is sealed under `gk/crypt/v1`, never opens as a UniversalKey, and atCGS never opens it; C3 says the purposes include `crypt`. — `AdditionalSpecs.md` §3, §5
+- The crypt commands (`crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`), `--name`, `--hosts-file`, `--address`, `--port` and the interfaces I1–I4 are frozen; a name the store holds is refused, `crypt-lock` never passes `--force`, names a tree with uncommitted changes and exits 1 when it skipped one, `--hosts-file` with `--address` or `--port` is refused, and an address is never written into a tracked file (`~/.ssh/config` inside a work tree: the block is printed). — `AdditionalSpecs.md` §2 (I1–I4)
+- The host inventory is adminSys's `secrets/hosts.toml`, one table per host (`[HTB1]`, upper case; `address`, `port`, `login`, `family`), read and never written; no message repeats an address. — `AdditionalSpecs.md` §1.1, adminSys `AdditionalSpecs.md` §8.15.1
 - The HKDF info strings (`gk/…/v1`), C1's salt and Argon2id costs never change; a new derivation is a new `/v2` string and the old one stays readable. — `AdditionalSpecs.md` §5
 - sshKeyGen imports nothing from atCGS, and a change to C1–C6 is a `MAJOR` of both. — `AdditionalSpecs.md` §3
 - Python work goes through `pixi`: never bare `pip`, `python -m pip` or `venv`, in code, docs or CI. — `DevSpecs.md` §Python Environment and Package Management
@@ -44,6 +47,7 @@ graph LR
 - A key-file passphrase typed by a person has 8+ characters, is asked twice, never empty, never the master password (S9); the master password has 16+ characters and the `real` profile (S3). — `AdditionalSpecs.md` §4
 - On a machine you do not own, `load` writes nothing to disk (S4); the store is 0700/0600, written atomically, never in a git work tree (S5). — `AdditionalSpecs.md` §4
 - No derive mode (S2). — `AdditionalSpecs.md` §4
+- A git-crypt key leaves the crypt store only on git-crypt's stdin (else a 0600 file in a fresh 0700 directory, removed whatever happens), and is in no argument, environment value, log line, exception text or file left behind; an unlocked repository keeps it in `.git/git-crypt/` until `genkey crypt-lock`; `crypt-unlock` always warns of that on stderr before it runs (S10). — `AdditionalSpecs.md` §4
 - Tests run in a temporary `$HOME` and a private ssh-agent, and never touch the real ones. — `AdditionalSpecs.md` §1
 
 ## The two levels of the spec tree
