@@ -43,7 +43,9 @@ graph LR
 - `bin/sys` needs only bash and the repository's files: never pixi or Python, so a fresh server runs it after `git clone`. — `AdditionalSpecs.md` §3
 - The default pixi environment keeps no Python; Python lives in separate environments (`cgs` for ComplexGitSync, `py` for the `adminsys` package). — `as-dev.md` §Commands
 - A command that changes the machine requires root and says so; a command that does not never asks for it. — `AdditionalSpecs.md` §5
-- adminSys installs public keys only; it never makes, reads or stores a private key, a UniversalKey or a token. — `AdditionalSpecs.md` §5–§6
+- adminSys installs public keys only; it never makes, reads or stores a private key, a UniversalKey, a token or a password: an account it makes is locked. — `AdditionalSpecs.md` §5–§6, §8.13.7
+- A machine level is given per twin (DEVX or USRX, group `devx-<account>` or `usrx-<account>`, account at most 27 characters); ORX comes only from the declaration's `[host] orx` list, never from a twin's level or a `[gate] level`. — `AdditionalSpecs.md` §8.13.1, §8.13.4
+- A USRX never reads `/data`: no mode or ACL of `/data/twin/<account>` names its group; sensitive data stay in `/var/twin/<account>`, and a twin's answer goes to `/home/<login>/twin/<account>` only. — `AdditionalSpecs.md` §8.13.2
 - Nothing private is published: `check-public` passes, `secrets/` stays encrypted, no real server's key, token or address is in clear in a tracked file. — `AdditionalSpecs.md` §5
 - Python work goes through `pixi`, never bare `pip`, `python -m pip` or `venv`. — `DevSpecs.md` §Python Environment and Package Management
 

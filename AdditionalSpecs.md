@@ -16,7 +16,8 @@ and what is not. An agent needs the binding part of that in one place, with a
 **What you will find.** §1 what adminSys is. §2 the layout. §3 the OS boundary. §4 the
 public interface. §5 security rules. §6 the boundary with sshKeyGen, atCGS and
 ComplexGitSync. §7 where the details live. §8 the frozen interfaces of ticket
-`AsPackage` (layout, command line, classes, fakes, the files each lane owns).
+`AsPackage` (layout, command line, classes, fakes, the files each lane owns), and §8.13 the host
+levels and data places of ticket `HostLevels`.
 
 **Who it is for.** The Dev agent working in `bin/`, `common/`, `lib/`, `os/`, and the
 orchestrator quoting its work.
@@ -99,7 +100,7 @@ install specs.
 - Nothing private is published: `check-public` must pass, `secrets/` stays encrypted, and
   no key, token or address of a real server is written in clear in a tracked file.
 - adminSys installs **public** keys only; it never makes, reads or stores a private key, a
-  UniversalKey or a token.
+  UniversalKey, a token or a password: an account it makes is locked (§8.13.7).
 
 ## 6. The boundary with the other tools
 
@@ -138,7 +139,7 @@ graph TD
     EP --> RES
     EA --> RUN
     GL --> GATE["gate.schema.Gate"]
-    GATE --> LV["levels.Level<br/>ORX · DEV · USR"]
+    GATE --> LV["levels.Level<br/>ORX · DEVX · USRX"]
 ```
 
 ### 8.1 Package layout
@@ -150,7 +151,7 @@ src/adminsys/__init__.py            __version__ (read from importlib.metadata)
 src/adminsys/__main__.py            python -m adminsys  ->  cli.main
 src/adminsys/cli.py                 main, cmd_detect, cmd_plan, cmd_apply
 src/adminsys/host.py                Host, detect_host, render_detect
-src/adminsys/levels.py              Level, LevelDir, ORX, DEV, USR, get_level
+src/adminsys/levels.py              Level, LevelDir, ORX, DEVX, USRX, twin_group, get_level
 src/adminsys/core/                  errors.py types.py change.py runner.py fs.py resource.py
 src/adminsys/os/                    base.py (OsFamily) rhel.py debian.py packages.py
 src/adminsys/resources/             package.py service.py firewall.py sshd.py pixi.py
@@ -267,7 +268,7 @@ class HostProtocol(Protocol):                  # what a Resource may touch of a 
 @dataclass(frozen=True)
 class Change:
     kind: ChangeKind              # "+" to add, "~" to change, "=" already as wanted
-    label: str                    # "package fail2ban", "directory /dat", "sshd PasswordAuthentication no"
+    label: str                    # "package fail2ban", "directory /var", "sshd PasswordAuthentication no"
     command: str                  # the EXACT shell command apply runs; "" when kind == "="
     detail: str = ""              # optional second column of the plan, "" if none
     def runs(self) -> bool: ...   # True iff kind != "="
@@ -506,7 +507,7 @@ def read_public_keys(omniscience_dir: Path, identity: str | None = None) -> list
 
 `Directory` creates the directory when absent (`install -d`), then owner, group, mode, ACL
 (`setfacl`), quota; its label is `directory <path>`; the plan example of §3.1
-(`chmod 2770 /dat ; chgrp as-orx /dat`) is one `~` change whose command joins its parts
+(`chmod 2770 /data/twin/x ; chgrp devx-x /data/twin/x`) is one `~` change whose command joins its parts
 with ` ; `.
 
 Promises added after wave A (they describe what the lanes built and what a role may rely on):
@@ -566,69 +567,39 @@ class Base(Role):       def __init__(self, groups: Sequence[str] | None = None,
 class Build(Role):      def __init__(self, with_autotools: bool = False) -> None: ...
 class SshHarden(Role):  def __init__(self, settings: Mapping[str, str] | None = None, guard: bool = True) -> None: ...
 
-# roles/gate.py, twin_host.py   (wave B, lane J2; each exposes ROLE)
+# roles/gate.py, twin_host.py   (wave B, lane J2; each exposes ROLE; signatures amended by §8.13.5)
 class GateRole(Role):     def __init__(self, gate: Gate) -> None: ...        # name "gate"; resources =
-    # gate.level.resources(host.os) then TwinHostRole(gate.twins).resources(host), so that
-    # roles = ["base", "ssh-harden", "gate"] of the GATE file also makes the TWIN places
-class TwinHostRole(Role): def __init__(self, twins: Sequence[Twin]) -> None: ... # name "twin-host"
+    # ORX.resources(host.os) then TwinHostRole(gate.twins, gate.persons, gate.orx).resources(host),
+    # so that roles = ["base", "ssh-harden", "gate"] of the GATE file also makes the TWIN places
+class TwinHostRole(Role): def __init__(self, twins: Sequence[Twin], persons: Sequence[Person] = (),
+                                        orx: Sequence[str] = ()) -> None: ...  # name "twin-host"
 
-# levels.py   (lane L6)
-@dataclass(frozen=True)
-class LevelDir:  path: str; owner: str; group: str; mode: str; acl: tuple[AclEntry, ...] = ()
-@dataclass(frozen=True)
-class Level:
-    name: Literal["ORX", "DEV", "USR"]
-    groups: tuple[str, ...]       # Unix groups; first is the level group (as-orx, as-dev, as-usr)
-    directories: tuple[LevelDir, ...]
-    def resources(self, os: OsFamily) -> list[Resource]: ...  # Group + Directory resources;
-        # ORX adds os.sudo_group() to its groups
-ORX: Level; DEV: Level; USR: Level
-def get_level(name: str) -> Level: ...                    # "ORX" | "DEV" | "USR"; ValueError otherwise
-
-# gate/schema.py   (lane L5)
-@dataclass(frozen=True)
-class Twin:  cgs: str; account: str; area: str     # area = the PRIVATE area: the TOML value, or
-                                                    # PRIVATE_ROOT/<account> when the key is absent
-PRIVATE_ROOT = "/var/twin"      # private data of a TWIN, held by ORX
-PUBLIC_ROOT = "/data/twin"      # public data (input, output): derived by the roles, never in the TOML
-@dataclass(frozen=True)
-class Gate:
-    name: str
-    level: Level                  # read from the TOML, never from the atCGS register (D3)
-    roles: tuple[str, ...] = ()
-    twins: tuple[Twin, ...] = ()
-def validate(data: Mapping[str, Any]) -> Gate: ...        # raises GateError, message names the key
+# levels.py and gate/schema.py: amended by ticket HostLevels, frozen in §8.13.3 and §8.13.4
+# (the levels are ORX, DEVX and USRX; Gate has no `level`; Twin, PRIVATE_ROOT and PUBLIC_ROOT stay).
 # gate/load.py
 def load_gate(path: Path) -> Gate: ...                    # tomllib, then validate
 ```
 
-- The TOML is that of the ticket's §3.5 (`[gate] name level roles`, `[[twin]] cgs account
-  area`, `area` optional); `level` is spelled `ORX`/`DEV`/`USR` (D3), unknown keys are an error. `Gate`
-  holds a `Level` object, so `levels.py` is imported by `gate/schema.py` (stub allowed
-  until merge).
+- The TOML of the declaration is §8.13.4's. `gate/schema.py` no longer imports `levels.py`.
 - **Name resolution.** The ticket calls both the parsed declaration and the J2 role
   `Gate`. Frozen: `gate.schema.Gate` is the declaration; J2's role class is `GateRole`,
   its role name `"gate"`. `TwinHostRole` is the role named `"twin-host"`.
-- **TWIN places** (owner decision of wave B, as J2 built them). `<account>` is the TWIN's
-  name. Per TWIN, `TwinHostRole` makes: `User(account, shell="/bin/bash")` (its private
-  group comes from `useradd`; there is no per-account `Group` resource); the **private
-  area** `Twin.area` (default `/var/twin/<account>`), `account:account`, `0750`, held by
-  ORX; the **public area** `/data/twin/<account>`, derived and never declared,
-  `account:as-dev`, `2770`; `/home/<account>/.ukey`, an **empty** directory, `account:account`,
-  `0700`, the only UniversalKey place. Parents, made once and only when there is a TWIN:
-  `Group("as-dev")` (made even when the level is not DEV), `/data/twin` (`root:as-dev`,
-  `2775`), and the one-level parent of each private area (`root:root`, `0755`, left out
-  when a level owns it). **Nothing is created in `/run`**: the shared agent-socket directory
-  of the first freeze is dropped. adminSys creates nothing in a user's home (levels are read,
-  never decided); users send requests to a TWIN and receive answers in their own space,
-  delivery is atCGS's job. No key is created, read or written (D6: `asys apply` makes
-  accounts and areas, never calls `cgitsync bootstrap`).
+- **TWIN places.** `<account>` is the TWIN's name. What `TwinHostRole` makes, with the
+  groups, the modes and the three data places, is §8.13.2 and §8.13.5; the table there
+  replaces the `as-dev` public group, the `/data` and `/data/twin` modes and the rule
+  that adminSys makes nothing in a user's home, which this section held until 0.3.0.
+  The private area `Twin.area` (default `/var/twin/<account>`), `account:account`, `0750`;
+  `/home/<account>/.ukey`, an **empty** directory, `account:account`, `0700`, the only
+  UniversalKey place; and the one-level parent of each private area (`root:root`, `0755`,
+  left out when a level owns it) are unchanged. **Nothing is created in `/run`**. No key
+  is created, read or written (D6 of AsPackage: `asys apply` makes accounts and areas,
+  never calls `cgitsync bootstrap`).
 - **Private-area validation** (`gate/schema.py`): a private area may not equal the public
   area of any TWIN (`/data/twin/<account>`), nor be `/data/twin` or below it. The message
   names the TWIN whose account derives the public path. `roles/twin_host.py` takes
   `PUBLIC_ROOT` from `gate/schema.py`.
-- `Level` directories (§3.3) are frozen as paths; the modes and ACLs are L6's data, with
-  `/dat` and `/data` at `2770` and group the level group (§3.1), tested by L6.
+- `Level` directories (§3.3) are frozen as paths; the modes are `levels.py`'s data (§8.13.3).
+  There is no `/dat`: it was a typo of §3.3 and is gone.
 
 ### 8.7 The engine (lane L4)
 
@@ -805,7 +776,7 @@ which lane changes.
 | 22 | `tests/parity/` cannot pass on a fresh container until the harness installs the package inside it (`run_asys`); it is a skeleton until then | follow-up ticket |
 
 | 23 | Owner: the agent-socket directory `/run/adminsys/agent/<account>` is dropped (nothing in `/run`); `.ukey` is the only UniversalKey place (§8.6) | J2 (done), J3 (done) |
-| 24 | Owner: `Twin.area` is optional and means the private area, default `/var/twin/<account>`; the public area `/data/twin/<account>` is derived by the role, `account:as-dev` `2770`, parent `/data/twin` `root:as-dev` `2775` (§8.6) | L5, J2 (done) |
+| 24 | Owner: `Twin.area` is optional and means the private area, default `/var/twin/<account>`; the public area `/data/twin/<account>` is derived by the role. Its group and the parents' modes are amended by §8.13 (`account:devx-<account>` `2770`, `/data/twin` `root:root` `0755`) | L5, J2 (done) |
 | 25 | `roles/twin_host.py` imports `PUBLIC_ROOT` from `gate/schema.py` (one source), its description holds no phrase the secret guard reads as a key, and the schema refuses a private area at or below `/data/twin` | J2, L5 |
 
 **Owner answers (wave A).** `Directory.quota` stays a group quota. The `.omniscience`
@@ -817,3 +788,244 @@ the account are kept. The agent-socket directory is dropped, so reboot persisten
 The TWIN layout is the one of §8.6: private data in `/var/twin/<account>`, public data in
 `/data/twin/<account>`. The quota, the `.omniscience` layout and `PixiInstall` answers are
 unchanged.
+
+### 8.13 Host levels and data places
+
+*Frozen: 2026-12-14, by the orchestrator of ticket `HostLevels` (its F0, the gate G1 of the
+roadmap `TowardsHTBS`). Names, signatures and promises, no logic. HTBS's `htbs-dev-beta.cgs`
+is written against §8.13.2, and the four lanes of `HostLevels` (LV, GT, TH, JA) code against
+§8.13.3 to §8.13.5. It amends §8.6 and §8.11 row 24; where they differ, this section wins.
+Owner answers of 2026-12-14 (D1 to D6) are settled in §8.13.7.*
+
+```mermaid
+graph TD
+    TOML["GATE.toml<br/>[gate] [host] orx · [[twin]] · [[person]]"] -->|"gate.load.load_gate"| G["schema.Gate<br/>orx · twins · persons"]
+    G --> GR["GateRole"]
+    GR -->|"ORX.resources"| OL["as-orx · sudo group<br/>/var · /home"]
+    GR --> TH["TwinHostRole(twins, persons, orx)"]
+    TH --> PT["per twin: devx-ACCOUNT, usrx-ACCOUNT,<br/>account, three data places"]
+    TH --> PP["per person: account (locked),<br/>GroupMembers, /home/LOGIN/twin/ACCOUNT"]
+    LV["levels.twin_group"] -.->|"names the groups"| TH
+```
+
+#### 8.13.1 Names
+
+ORX, DEVX and USRX are the machine axis of atCGS's plan `RolesClarification`: the three
+levels a person holds on a host. adminSys **cites** them and owns only what each holds on a
+machine: groups, directories, modes and ACLs. It never decides a person's level beyond what
+the declaration says. `DEV` and `USR` were adminSys's spelling until 0.3.0 and are refused
+(§8.13.4); no machine level is spelled so in `src/`, `tests/` or a user document. A twin's
+**account** is the Unix account named by `[[twin]] account`; a **login** is a person's.
+
+| Level | Held by | Unix group | Holds |
+|---|---|---|---|
+| **ORX** | the logins of `[host] orx`, for the whole host | `as-orx`, and the server's administrative group (`wheel` or `sudo`) | runs the host; the twin's pipeline runs as the ORX account |
+| **DEVX** | a login, **for one twin** | `devx-<account>` | develops that twin: reads and writes `/data/twin/<account>` |
+| **USRX** | a login, **for one twin** | `usrx-<account>` | uses that twin: receives its answer in `/home/<login>/twin/<account>`; **never reads `/data`** |
+
+DEVX or USRX on one twin gives nothing on another. A group name is at most 32 characters,
+so an account is at most **27** (32 minus the 5 of `devx-`).
+
+#### 8.13.2 The data places, and the rule a twin's `.cgs` follows
+
+| Path | Owner:group, mode | Holds | Who |
+|---|---|---|---|
+| `/var`, `/home` | `root:root`, `0755` | level directories, made by ORX | everyone |
+| `/var/twin/<account>` (`Twin.area` when declared) | `<account>:<account>`, `0750` | the twin's **sensitive** data | the account; never DEVX or USRX |
+| `/data`, `/data/twin` | `root:root`, `0755`, made with the first twin | parents only | traverse only |
+| `/data/twin/<account>` | `<account>:devx-<account>`, `2770` | **development** data, and the outputs the pipeline publishes (`.bin`) | the account and the twin's DEVX group; **no USRX access**: no mode or ACL names `usrx-<account>` |
+| `/home/<login>`, `/home/<login>/twin` | `<login>:<login>`, `0710`, with ACL `u:<account>:--x` for each twin the person holds | traverse path only, so the account can reach its leaf | the person; each account may traverse |
+| `/home/<login>/twin/<account>` | `<login>:<account>`, `2770` | the twin's **answer** to that person (the HTAS API answer) | the person (owner); the account writes (group) |
+| `/home/<account>/.ukey` | `<account>:<account>`, `0700` | an empty folder, the only UniversalKey place | the account |
+
+Nothing else is made in a person's home. `/dat` does not exist, and `/data` is no longer
+`as-dev`.
+
+**The rule a twin's `.cgs` follows** (the one HTBS's `htbs-dev-beta.cgs` applies): sensitive data, and anything that must never reach a DEVX or a
+USRX, mount at `/var/twin/<account>`; development data and the outputs the pipeline publishes
+(`.bin`) at `/data/twin/<account>`; the answer to a user at
+`/home/<login>/twin/<account>`. adminSys writes the rule and the places; it never writes a
+`.cgs` of another project.
+
+**What runs as whom.** The pipeline runs as the twin's account, called by the ORX account. It
+reads `/var/twin/<account>` and `/data/twin/<account>`, writes its outputs to
+`/data/twin/<account>`, and writes the answer of a request into `/home/<login>/twin/<account>`
+of the person who asked. Calling the pipeline as the account (`sudo -iu`) and keys per level
+belong to the plan `GateLevels`, not to adminSys's step 1. adminSys runs as root and makes only
+what the table lists.
+
+#### 8.13.3 `levels.py` (lane LV)
+
+```python
+@dataclass(frozen=True)
+class LevelDir:  path: str; owner: str; group: str; mode: str; acl: tuple[AclEntry, ...] = ()
+@dataclass(frozen=True)
+class Level:
+    name: Literal["ORX", "DEVX", "USRX"]
+    groups: tuple[str, ...]      # ORX: ("as-orx",); DEVX and USRX: () because their groups are per twin
+    directories: tuple[LevelDir, ...]
+    per_twin: bool = False       # True for DEVX and USRX: the groups come from twin_group
+    def resources(self, os: OsFamily) -> list[Resource]: ...
+        # unchanged algorithm: Group per group, then Directory per directory; ORX adds
+        # os.sudo_group() to its groups; a per_twin level returns []
+ORX: Level    # groups ("as-orx",); directories /var and /home, both root:root 0755; no /dat
+DEVX: Level   # per_twin=True, groups=(), directories=()
+USRX: Level   # per_twin=True, groups=(), directories=()
+GROUP_MAX = 32                # a Unix group name
+def twin_group(level: str, account: str) -> str: ...
+    # "DEVX" -> f"devx-{account}", "USRX" -> f"usrx-{account}"
+    # ValueError for "ORX" (its group is not per twin), for any other level, for an empty
+    # account, and when the name exceeds GROUP_MAX characters
+def get_level(name: str) -> Level: ...
+    # "ORX" | "DEVX" | "USRX"; ValueError otherwise; "DEV" and "USR" raise a ValueError whose
+    # message names DEVX or USRX
+```
+
+`/data`, `/data/twin` and the public area are not level directories: `TwinHostRole` makes
+them (§8.13.5). `DEV` and `USR` are not exported.
+
+#### 8.13.4 The declaration (lane GT)
+
+```toml
+[gate]
+name  = "htb1"                       # letters, digits, . _ -
+roles = ["base", "ssh-harden", "gate"]
+
+[host]
+orx = ["alice"]                      # logins; optional, default []
+
+[[twin]]
+cgs     = "github:org/Twin:twin.cgs"
+account = "htas"                     # 1 to 27 characters
+# area  = "/var/twin/htas"           # optional private area
+
+[[person]]                           # one line per (login, twin)
+login = "bob"
+twin  = "htas"                       # the account of a declared [[twin]]
+level = "DEVX"                       # DEVX or USRX
+```
+
+```python
+# gate/schema.py
+ACCOUNT_MAX = 27                     # 32 minus len("devx-")
+LOGIN_MAX = 32
+@dataclass(frozen=True)
+class Person:  login: str; twin: str; level: Literal["DEVX", "USRX"]   # twin = the twin's account
+@dataclass(frozen=True)
+class Twin:  cgs: str; account: str; area: str       # unchanged (PRIVATE_ROOT, PUBLIC_ROOT too)
+@dataclass(frozen=True)
+class Gate:
+    name: str
+    orx: tuple[str, ...] = ()        # logins of [host] orx
+    roles: tuple[str, ...] = ()
+    twins: tuple[Twin, ...] = ()
+    persons: tuple[Person, ...] = () # in file order
+def validate(data: Mapping[str, Any]) -> Gate: ...   # GateError, the message names the key
+```
+
+Rules, each a `GateError` that names the key. There is no `Gate.level` and no `get_level`
+call in this module.
+
+- **Keys.** Top-level tables are `gate`, `host`, `twin`, `person`; `[gate]` keys `name` and
+  `roles`; `[host]` key `orx`; `[[person]]` keys `login`, `twin`, `level`; unknown keys are
+  an error.
+- **`[gate] level` is refused** with a message that says why: a level is no longer one per
+  host; give DEVX or USRX per twin with `[[person]]`, and ORX with `[host] orx`.
+- **Person level.** Only `DEVX` or `USRX`. `DEV` or `USR` is refused with the new name in the
+  message. `ORX` is refused with "ORX is given by [host] orx".
+- **Persons.** `twin` names a declared account; one line per `(login, twin)`, a repeat is an
+  error. A login is `^[a-z_][a-z0-9_-]{0,31}$`; it is never an account of a declared twin.
+- **Orx.** A list of distinct logins of the same form; a login may be listed in `orx` and in
+  `[[person]]`, and may not be the account of a declared twin.
+- **Account.** `^[a-z_][a-z0-9_-]{0,26}$` (27 characters at most, the message says why: the
+  group `devx-<account>` is limited to 32), and it never starts with `devx-` or `usrx-`, and
+  is not `as-orx`: such an account's own group would collide with a per-twin group. A login
+  never starts with `devx-` or `usrx-`, nor is `as-orx`.
+- The existing rules (account uniqueness, private area checks) stay.
+
+`load_gate(path) -> Gate` is unchanged. `cli.py` stops passing a level to `detect_host`:
+`Host.level` stays an optional field, `None` for `asys`, and `render_plan` omits the
+` — level …` part of its header when it is `None`.
+
+#### 8.13.5 The roles (lane TH)
+
+```python
+# resources/group_members.py   (new, TH)
+@dataclass(frozen=True)
+class GroupMembers(Resource):
+    group: str
+    members: tuple[str, ...]          # the logins that must be in the group, and only these
+    kind: ClassVar[str] = "group-members"
+    # describe(): f"members of {group}"
+    # plan(): reads `getent group <group>`. Logins wanted and missing, and members present
+    # and not wanted, make ONE "~" Change joining ` ; `-separated `gpasswd -a <l> <g>` and
+    # `gpasswd -d <l> <g>`, detail "+a,b -c" (the logins added, then the logins removed). Nothing to do: "=". A group not yet made: every
+    # wanted login is added and nothing removed. It never touches an account.
+
+# roles/twin_host.py
+class TwinHostRole(Role):
+    def __init__(self, twins: Sequence[Twin], persons: Sequence[Person] = (),
+                 orx: Sequence[str] = ()) -> None: ...
+    # ValueError for a duplicate account; a person on an unknown twin
+# roles/gate.py
+class GateRole(Role):
+    def __init__(self, gate: Gate) -> None: ...
+    # resources = ORX.resources(host.os) + TwinHostRole(gate.twins, gate.persons, gate.orx)
+    #   .resources(host); a resource listed twice is planned once
+```
+
+`TwinHostRole.resources(host)` lists, in this order, and returns `[]` when there are no
+twins and no `orx`:
+
+1. When `orx` is not empty: `Group("as-orx")`, `Group(host.os.sudo_group())`, then for each
+   login `User(login, groups=("as-orx", sudo_group), shell="")`.
+2. When there are twins: `Directory("/data", root, root, "0755")`, `Directory("/data/twin",
+   root, root, "0755")`, and the one-level parent of each private area as today.
+3. Per twin: `Group(twin_group("DEVX", a))`, `Group(twin_group("USRX", a))`,
+   `User(a, shell="/bin/bash")`, the private area (`a:a`, `0750`), the public area
+   (`a:devx-a`, `2770`), `/home/a/.ukey` (`a:a`, `0700`).
+4. For each login that holds a level and is not in `orx`: `User(login, shell="")`. An empty
+   `shell` makes `User` leave an existing login shell alone and use the system default for a
+   new account. No sudo group, no key, no password.
+5. Per twin: `GroupMembers(devx-a, logins DEVX on a)` and `GroupMembers(usrx-a, logins USRX
+   on a)`, always listed, even with no member (so a removal is seen).
+6. Per login holding a level: `Directory("/home/<login>", login, login, "0710",
+   acl=(AclEntry("user", account, "--x") per twin held))`, `Directory("/home/<login>/twin",
+   same owner, mode and acl)`, then per twin held `Directory("/home/<login>/twin/<account>",
+   login, account, "2770")`.
+
+Module constants of `twin_host.py`: `PUBLIC_MODE = "2770"`, `AREA_MODE = "0750"`,
+`PRIVATE_MODE = "0700"`, `HOME_MODE = "0710"`, `HOME_PLACE_MODE = "2770"`,
+`DATA_ROOT_MODE = "0755"`; `PUBLIC_GROUP` is gone. The guards still allow the one string
+`.ukey` there (§8.11 row 18) and no word of the role's text may read as a key to the secret
+guard.
+
+#### 8.13.6 Files and promises
+
+- Frozen across lanes: `levels.twin_group`, `levels.get_level`, `levels.ORX`, `Level.per_twin`;
+  `schema.Person`, `schema.Gate` (`orx`, `persons`), `schema.ACCOUNT_MAX`; `GroupMembers`;
+  the two role signatures above. GT needs nothing from `levels.py`. TH needs `twin_group`
+  and `ORX` from LV, `Person` and `Gate` from GT: stubs until they merge.
+- A host applied with 0.3.0 keeps its `as-dev` and `as-usr` groups, `/dat` and its old
+  modes: adminSys removes nothing. The first apply of 0.4.0 changes `/data` and `/data/twin`
+  to `root:root` `0755` and the public areas to `devx-<account>`.
+- The only `/dat` left outside the CHANGELOG are examples of a path or assertions that it is
+  absent: `tests/test_directory.py`, `tests/test_rhel.py`, and the "no `/dat`" assertions of
+  `tests/test_levels.py` and `tests/test_role_gate.py`.
+- `Directory` makes a directory but not its parents: each directory above is listed before
+  its child.
+
+#### 8.13.7 The owner's decisions, settled (2026-12-14)
+
+| # | Decision | Settled as |
+|---|---|---|
+| D1 | How persons are declared | `[[person]]` `login`, `twin`, `level` (DEVX or USRX), one line per `(login, twin)`; ORX in `[host] orx = [logins]` |
+| D2 | Names of the per-twin groups | `devx-<account>` and `usrx-<account>`, no `as-` prefix; the account is at most 27 characters; `as-orx` stays |
+| D3 | `[gate] level` | removed; the declaration always makes the ORX structure and each twin's groups; a file that still has `level` is refused, with the reason |
+| D4 | `/home/<login>/twin` | `asys` makes `/home/<login>/twin/<account>`, `<login>:<account>`, `2770`, for each person holding DEVX or USRX on that twin; nothing else in their home beyond the traverse-only path of §8.13.2 |
+| D5 | The accounts of persons | `asys` makes the account of a listed person if missing: locked (no password is ever set, no key), with its home and its group memberships, in `sudo` or `wheel` only if listed in `orx`. The public key is put by hand later. adminSys never makes or stores a password, a key or a secret |
+| D6 | Revocation | a person removed from the declaration is removed from the twin's groups by a `~` change (`GroupMembers`); the account is kept. A login removed from `orx` stays in `as-orx` and the administrative group until it is removed by hand: the plan only adds there |
+
+D4's traverse-only path is how the twin's account reaches the leaf when a home is `0700`: the
+account gets `--x` and nothing else on `/home/<login>` and `/home/<login>/twin`, and the
+home's group `<login>` is the person's own private group (the default of `useradd`).
