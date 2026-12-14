@@ -44,6 +44,21 @@ in the `.cgs`. The private/local ones are on `sshKeyGen_HT-BETA`, the shared one
 | `.agent/.local/.localSpec` | `github:flipoyo/.localSpec` | local | Architecture and security rules, roles, audit, digest, this manifest |
 | `.agent/.local/.claude` | `github:flipoyo/.claude` | local | `CLAUDE.md` and the reading order |
 
+## Owner commands
+
+*What the owner types, and what `pixi run agentic --help` prints* (SpecTree §8). A command
+listed here has its orders in a `## When the owner says` section of
+[CLAUDE.md](../.claude/CLAUDE.md), and the reverse; `pixi run agentic --check` fails when
+the two lists differ, or when a command SpecTree §8 requires is missing.
+
+| command | does | defined in |
+|---|---|---|
+| `implement <ticket>` | a worker implements the ticket, an orchestrator quotes it and makes the release call | AgentConduct §4.1 |
+| `update agent` | pulls the shared mounts that moved and re-derives the project level from them | SpecTree §7 |
+| `transfer ticket` | carries the tickets of `DevTickets/dependencies/` to the Operating Spaces they name | AgentConduct §4.4 |
+| `write DevPlanTicket <object>` | writes a plan cut into lanes for parallel workers, and archives the object it came from | TICKETLIFECYCLE §9.1 |
+| `plan <goal>` | writes the roadmap of a goal for people holding ORX and DEV1, DEV2, ... | TICKETLIFECYCLE §9.2 |
+
 ## Spec files
 
 | file | mount | level | digest |

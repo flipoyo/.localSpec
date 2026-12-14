@@ -96,7 +96,7 @@ a 12-byte nonce, then ChaCha20-Poly1305 under `HKDF(IDSEED, "atCGS/glyph/v1")`, 
 the size of its level (8 192 bytes at level 0, four times more per level, up to level 4,
 2 MiB). The length names the level; a file grows and never shrinks. `tests/fixtures/` holds
 files written by atCGS (levels 0 and 1) and by genkey 0.4.3, and the tests open them.
-atCGS still reads `~/.cgs/.glyph/` until its own rename (DevTickets `Dependency/atCGS`).
+atCGS still reads `~/.cgs/.glyph/` until its own rename (DevTickets `dependencies/atCGS`).
 
 ## 4. The security rules
 

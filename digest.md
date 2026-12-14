@@ -58,7 +58,7 @@ graph LR
 - In the public repository, an example that needs an agent's vendor or model writes `vendor-name` and `model-name`; the agent is named only in README's *LLM assistance* section. — `sshKeyGen-dev.md` §Attribution
 - A self-history record never reaches a public repository. — `AgentConduct.md` §3
 - Never push without being asked; deliver the commit message and let the owner commit. — `AgentConduct.md` §1
-- A commit message starts with `sshKeyGen-<version>` (or `genkey-<version>`), is one message for every repository the change touched, plain English, three lines at most, with no backtick and no `$(`. — `AgentConduct.md` §2, `sshKeyGen-dev.md` step 6
+- A commit message starts with `sshKeyGen-<version>` (or `genkey-<version>`), is one message for every repository the change touched, plain English, three lines at most, with no apostrophe, no double quote, no backtick and no `$`: write `the version of the file`, never `the file's version`, and check the message for them before delivering it. — `AgentConduct.md` §2, `sshKeyGen-dev.md` step 6
 
 ## Before a task is finished
 
@@ -77,6 +77,9 @@ graph LR
 - Archiving writes the history ticket in `archive/` (only a link may be corrected) and its never-edited copy in `archive/.deepArchive/`, in the change that finishes the work. — `TICKETLIFECYCLE.md` §4.1, §5
 - A ticket holds no real e-mail address, account name, employer or full name: it writes `<pro-address>`, `<account>` and the like, and the values are asked of the owner at execution with `AskUserQuestion`. — `sshKeyGen-dev.md` §Tickets are anonymous
 - A short ticket is stamped and moved to `archive/.closedUserTicket/` in the change that satisfies it, and never edited afterwards. — `TICKETLIFECYCLE.md` §6
+- A worker's working copy never enters a commit: `.claude/worktrees/` is ignored, the lead removes each lane's copy and branch once merged, and `tree_integrity.py` runs from the root of every repository touched before a commit message is delivered; a refusal blocks it. — `AgentConduct.md` §4.5, `sshKeyGen-dev.md` step 2
+- `pixi run agentic --help` lists the owner commands, and `pixi run agentic --check` fails when the list and the orders in `CLAUDE.md` differ. — `SpecTree.md` §5.6, §8
+- An agent never writes outside its own Operating Space: work for another becomes a ticket in `DevTickets/dependencies/<name>/`, carried over only by `transfer ticket`. — `AgentConduct.md` §4.4, `TICKETLIFECYCLE.md` §1.2
 - One concern per commit across agents. — `AGENT.md` (dev-sync) §Handoff rules
 
 ## Documents
