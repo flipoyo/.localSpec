@@ -60,6 +60,8 @@ except inside the frozen derivation strings of §5.
 | `src/sshKeyGen/__main__.py` | `python -m sshKeyGen` | Calls `cli.main` |
 | `genkey.sh` | A shim for the old Bash script | Calls `genkey`; removed when the owner says so (KeyGenPackage D6) |
 
+**The documents a user reads** (frozen 2026-12-15, ticket UkeyErgonomics, U1): `TUTOS/README.md` (the map), `TUTOS/01_first_key.md`, `02_universal_key.md`, `03_wallet.md`, `04_servers.md`, `05_git_crypt.md`, and `docs/concepts.md`, whose `##` headings are exactly: `The two secrets`, `Why it is safe`, `Its limits`, `The levels of a UniversalKey`, `Scripts with --password-fd`. Where each old tutorial went: `01_key_for_this_machine.md` to card 01; `02_key_for_every_machine.md` and `03_make_a_key_universal.md` to card 02 (the wallet is new, card 03); `04_deploy_key_on_a_server.md` to card 04; `05_unlock_a_git_crypt_repository.md` parts 1 to 3 to card 05 and part 4 to card 04; their explanations to `docs/concepts.md`. The old files are deleted and no link points to them.
+
 `tests/test_sshkeygen.py` runs in a temporary `$HOME` and a private ssh-agent
 (`tests/conftest.py`), so the suite never touches the real ones. `tests/vectors.toml` is
 the shared test-vector file of §3 (C6).
@@ -89,7 +91,7 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
 | **The files written** | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
 
@@ -114,7 +116,7 @@ the host's entry, `--address A [--port P]` gives them without a file; `--hosts-f
 | I1 | the store, in `keygen.py`: `CRYPT_INFO = b"gk/crypt/v1"`; `KeyGen.crypt_path() -> Path`; `KeyGen.crypt_names() -> list[str]`; `KeyGen.crypt_get(name: str) -> bytes` (`KeyGenError` if absent); `KeyGen.crypt_add(name: str, key: bytes) -> Path` (refuses a held name with `KeyGenError`; S5). The payload: `[{"name": "<OWNER/NAME>", "key": "<base64 of git-crypt's exported key>"}]`. `universal_seal` and `universal_open` become one helper that takes the purpose (info string); the UniversalKey's bytes do not change |
 | I2 | git-crypt, in `gitcrypt.py`: `class GitCryptError(KeyGenError)`; `@dataclass(frozen=True) class LockReport` with `locked: list[Path]`, `skipped: list[tuple[Path, str]]` (path and reason) and `remaining: list[str]` (what stays on the machine, one line each: the sealed files under `~/.cgs/.ukey`, ssh keys in the agent, and every skipped tree); static methods of `GitCrypt`: `repo_name(work_tree: Path) -> str`, `is_unlocked(work_tree: Path) -> bool`, `is_encrypted(path: Path) -> bool` (first bytes `\0GITCRYPT\0`; False when absent), `init(work_tree: Path) -> bytes` (the exported key), `export(work_tree: Path) -> bytes`, `unlock(work_tree: Path, key: bytes) -> None`, `lock_all(directory: Path) -> LockReport`. The key travels on `git-crypt`'s stdin; git-crypt's stderr is passed on truncated, never the key (S6, S10) |
 | I3 | the inventory, in `hosts.py`: `@dataclass(frozen=True) class HostEntry` with `name: str`, `address: str` (`repr=False`), `port: int \| None`, `login: str`; `read_host(path: Path, server: str) -> HostEntry`. It raises `KeyGenError` before anything is written, for: a missing file; a file still encrypted (message tells `genkey crypt-unlock <its repository>` first); a name the file does not hold (the message lists the names, never an address); an address with a space, a quote or a leading `-`, or outside the characters of §1.1; a port outside 1 to 65535. No message repeats an address |
-| I4 | the server block, in `keygen.py`: `ssh_config(..., address: str = "", port: int \| None = None)` and `add_ssh_config(..., address: str = "", port: int \| None = None)`, keyword arguments. With an address, the block is `Host <server>`, `HostName <address>`, `Port <port>` (only when given), `User <login>` (only when given), `IdentityFile`, `IdentitiesOnly yes`. If `~/.ssh/config` sits inside a git work tree and an address is given, nothing is written, `KeyGenError` is raised, and the message prints the block to paste by hand. An existing `Host` block is never changed: genkey says so and prints the `HostName` and `Port` lines to set. Without the new arguments, every block, name and message is 1.0.0's, byte for byte |
+| I4 | the server block, in `keygen.py`: `ssh_config(..., address: str = "", port: int \| None = None)` and `add_ssh_config(..., address: str = "", port: int \| None = None)`, keyword arguments. With an address, the block is `Host <server>`, `HostName <address>`, `Port <port>` (only when given), `User <login>` (only when given), `IdentityFile`, `IdentitiesOnly yes`. If `~/.ssh/config` sits inside a git work tree and an address is given, nothing is written, `KeyGenError` is raised, and the message prints the block to paste by hand. An existing `Host` block is never changed silently (§2.1: only `genkey use`, or a yes to the switch offer, changes its `IdentityFile` line); otherwise genkey says so and prints the `HostName` and `Port` lines to set. Without the new arguments, every block, name and message is 1.0.0's, byte for byte |
 
 **Added by the lanes, not frozen as public** (W1, 2026-12-14): `check_address(address) -> str` and
 `check_port(port) -> int` in `keygen.py` (they raise `KeyGenError`; the address check there is the
@@ -125,6 +127,165 @@ are module or method helpers, not in `__all__`, so they may change without a ver
 `crypt-unlock` always prints the S10 warning on stderr before it runs, since genkey cannot know
 whether the machine is the owner's. `hosts.py` does not need `gitcrypt.py`: it recognises an
 encrypted file by its first bytes itself.
+
+### 2.1 Where, list, use (frozen 2026-12-15, ticket UkeyErgonomics, U2)
+
+Exit status everywhere: 0 done, 1 a `KeyGenError` (message on stderr, no stack trace, nothing
+written), 2 a usage error (argparse). Every command below prints no secret (S6); `where` and
+`list --file` print no address.
+
+**The ssh config rule.** An existing `Host` block is never changed silently: only `genkey use`,
+or a yes to the switch offer, changes its `IdentityFile` line (and adds `IdentitiesOnly yes`),
+after a backup `config.bak`. `HostName`, `Port` and `User` are never changed by genkey in an
+existing block. The sealed files' bytes, the `gk/…/v1` strings and C1 do not change (§5).
+
+**`genkey where [--since YYYY-MM-DD]`** (no e-mail, no secret, read-only). Output, in this
+order, to stdout:
+
+```
+store: <directory>
+UniversalKeys: <n>
+KIND<TAB>FILE<TAB>SIZE<TAB>MODE<TAB>CHANGED
+ukey<TAB><uid>.ukey<TAB>8192<TAB>0600<TAB>2026-12-15 10:32
+crypt<TAB><uid>.crypt.ukey<TAB>8192<TAB>0600<TAB>2026-12-15 10:32
+bak<TAB><name>.bak<TAB>8192<TAB>0600<TAB>2026-12-14 09:00
+warning: <FILE> has mode 0644, expected 0600
+warning: <directory> has mode 0755, expected 0700
+warning: the store is inside a git work tree (S5)
+note: <n> UniversalKeys: one e-mail and master password per person; several mean a second store was started
+copy to your wallet: <the files changed since DATE, or "all">
+  <uid>.ukey
+  <uid>.crypt.ukey
+```
+
+`<directory>` is `~/.cgs/.ukey` or `$ATCGS_UKEYS`, printed with `~`. KIND is `ukey` (`*.ukey`
+that is not `*.crypt.ukey`), `crypt` (`*.crypt.ukey`) or `bak` (`*.bak`); other files are not
+listed. SIZE is bytes, MODE four octal digits, CHANGED local time `YYYY-MM-DD HH:MM`. The
+`warning:` lines come only when the condition holds (each file with a wrong mode: 0600 expected
+for a file, 0700 for the directory), the `note:` line only when `n` is 2 or more. The wallet list
+holds the `ukey` and `crypt` files only, never a `bak` (D2); with `--since`, only those whose
+CHANGED is on or after that date, and its header reads `copy to your wallet: changed since DATE`;
+nothing to copy prints `  none`. No sealed file in the folder, or no folder: print
+`store: <directory>`, then `none yet: no sealed file here. Make the first with: genkey create EMAIL --universal`,
+exit 0. A bad date is a usage error (2).
+
+**`genkey list [--public] [--file [PATH]]`** (master password, as today). The three new columns
+follow the two existing ones, tab-separated, no header line:
+`NAME<TAB>FINGERPRINT<TAB>SSH<TAB>ALIAS<TAB>AGENT`, where SSH is `ssh` when `~/.ssh/NAME`
+exists and `-` if not; ALIAS is the `Host` alias in `~/.ssh/config` whose `IdentityFile` is this
+key, `-` if none, and `!<alias>` when the key's provider block (`github.com`, …) exists and names
+another key; AGENT is `loaded` when the agent holds the key, `-` if not. The crypt names stay
+`<name><TAB>git-crypt`.
+
+- `--public`: instead of the table, one line per key on stdout, exactly the line `export` would
+  write in `~/.ssh/NAME.pub` (`ssh-ed25519 AAAA… comment`), nothing else (no crypt names). With
+  `--file`, the `file:` and `opens:` lines go to **stderr**, so stdout stays only public lines
+  (built and accepted 2026-12-15).
+- `--file [PATH]`: **PATH is optional.** With no PATH, `--file` opens the user's own UniversalKey,
+  `~/.cgs/.ukey/<uid>.ukey` (or `$ATCGS_UKEYS/<uid>.ukey`), for the e-mail given. With a PATH, it
+  opens that copy (a restored one) with the same e-mail and master password. It reads that one
+  file only (not the crypt store), writes nothing, and prints first
+  `file: <path>` and `opens: level <n>, <k> key(s)`, then the key lines as above. If the file does
+  not open: `KeyGenError` `<path> does not open with this e-mail and master password`, exit 1. With no
+  PATH and a master password or e-mail that derive another UID, there is no such file: the error is
+  `no UniversalKey file: <path>`, exit 1 (built and accepted 2026-12-15). The
+  default must be said in `--help` (`--file [PATH]  open this UniversalKey file; with no PATH,
+  your own ~/.cgs/.ukey/<uid>.ukey`) and in every card that shows the option. `--file` takes an
+  optional argument: give the e-mail before it, or write `--file=PATH`.
+
+**New-store guard**, on `create --universal` and `make-universal`, option `--new-store`. When
+the e-mail and master password open no UniversalKey but the folder holds `n` >= 1 others,
+before anything is written, it asks (text exact, one line, then `input()`):
+
+```
+No UniversalKey opens with this e-mail and master password; <n> other(s) exist in <directory>. A different e-mail or master password starts a new one. Start a new UniversalKey? [y/N] 
+```
+
+Only `y` or `yes` goes on; anything else, or no terminal, exits 1 with `nothing written`. With
+`--password-fd` and no `--new-store`: refused, exit 1, `no UniversalKey opens with this e-mail and
+master password; <n> other(s) exist. Nothing written. To start a new one on purpose, add --new-store`.
+`--new-store` skips the question. With no other file, nothing is asked.
+
+**`genkey use NAME [--host ALIAS] [--no-test]`**. Points one `Host` block to the key `NAME`.
+The alias comes from the key name (`KeyGen.platform_of`, the provider's host, the server or deploy
+alias that `create` wrote); `--host ALIAS` overrides; when it cannot be told: `cannot tell which
+Host NAME belongs to: give --host ALIAS`. **What is told without `--host`** (built and accepted
+2026-12-15): a block that already names the key; a provider key's deploy alias (`github-<repo>`) only
+when that block exists, else the provider's host; a server key's server only when its block exists. A
+deploy key whose block is gone, or a server key with no block, needs `--host` (the server case
+says so; a deploy key falls to the provider's host, so give `--host` there). `use` also takes
+`--email`, `--password-fd`, `--ssh-dir` and the passphrase options, only for the export it does first. If `~/.ssh/NAME` does not exist, the CLI first exports it
+from the UniversalKey (master password and a key passphrase, as `export`); otherwise it asks no
+secret. Then `KeyGen.use_key` runs: no block for the alias: genkey's block is appended
+(`add_ssh_config`); a block that already names this key: `Host ALIAS already uses NAME: nothing
+to change`, exit 0; otherwise it prints, then writes:
+
+```
+Host <alias>: IdentityFile changed
+  before: <the old IdentityFile line, as written>
+  after : <the new IdentityFile line>
+backup: <config path>.bak
+```
+
+and copies the config to `config.bak` (0600, overwritten) before an atomic write (0600), with
+every other byte, and every other block, unchanged. It refuses, writing nothing, a config that is
+a symbolic link or sits in a git work tree, and prints the block or the line to set by hand.
+Then the test (skipped by `--no-test`): for a forge, `ssh -T -o BatchMode=yes -o ConnectTimeout=10 <alias>`;
+`authenticated as <ACCOUNT>` (the account read from the forge's reply) exit 0;
+`the forge does not know this key: paste this line at <URL>` followed by the public line (the
+`registration_message` text), exit 1; unreachable: `could not reach <host>: the config change
+stands; test later with: ssh -T <alias>`, exit 0. For a server: `try: ssh <alias>`, exit 0. `use`
+is itself the consent: under `--password-fd` or with no terminal it asks nothing more. **The test's
+outcome is `use`'s exit status** (1 for an unknown key). In the switch offer below, the `use` that a
+yes runs prints its result and its test outcome, but does not change the exit status of `create`,
+`export` or `make-universal` (an unknown key is told, the command's own work is done; accepted
+2026-12-15).
+
+**The switch offer**, on `create`, `export` and `make-universal`, after the key is in
+`~/.ssh` (or the store): when the provider's `Host` block exists and names another key, ask (text
+exact):
+
+```
+Host <alias> uses <OTHER>. Switch it to this key? [y/N] 
+```
+
+`y` runs `use` (its output as above). Under `--password-fd` or with no terminal: no question; the
+block is left and genkey prints `Host <alias> uses <OTHER>; to switch it: genkey use <NAME>`.
+No block, or a block that already names this key: no offer.
+
+**`export`'s early check.** `export` (and `create`) check `~/.ssh/NAME` before any secret is
+asked. A key already there: `KeyGenError`, exit 1, nothing written, no secret asked:
+`<NAME> is already in ~/.ssh: nothing to export.` and, when an alias can be told and its block does
+not name this key, the second sentence ` To make <alias> use it: genkey use <NAME>`. The old
+message `an ssh key already exists` stays in `write_key`, unchanged, as the last line of defence,
+and **`create` keeps it as its message too** (its check already ran before any secret, and an
+existing test pins the text; accepted 2026-12-15): only `export` has the new message.
+
+**Python names (frozen):**
+
+| Name | Frozen |
+|---|---|
+| `StoreFile` | `@dataclass(frozen=True)` in `keygen.py`, fields `path: Path`, `kind: str` (`"ukey"`, `"crypt"` or `"bak"`), `size: int`, `mode: int` (the permission bits, e.g. `0o600`), `mtime: float` (seconds since the epoch) |
+| `KeyGen.store_files(directory: Path \| None = None) -> list[StoreFile]` | a staticmethod, no secret: the sealed files of `~/.cgs/.ukey` (or `$ATCGS_UKEYS`, or `directory`), sorted by name; `[]` when the folder does not exist |
+| `KeyGen.set_identity_file(config_path: str \| Path, host: str, key_path: str \| Path) -> tuple[str, str]` | a staticmethod: in the first `Host` block that names `host` (case-insensitive), replaces every `IdentityFile` line by one `    IdentityFile "<key_path>"` (the first one's place; its indentation kept), adds `    IdentitiesOnly yes` after it when the block has no `IdentitiesOnly` line, writes atomically (0600), keeps line endings and every other byte. Returns `(before, after)`: the replaced lines and the new lines, joined by `\n`, `before` empty when the block had no `IdentityFile`. `KeyGenError`, nothing written: no such block, the config a symbolic link or in a git work tree, a `"` in `key_path`. It writes no backup (that is `use_key`'s) |
+| `KeyGen.use_key(name: str, *, host: str = "", ssh_dir: str \| Path \| None = None, config_path: str \| Path \| None = None, test: bool = True) -> UseReport` | a classmethod: the logic of `use` after the export: finds the alias, appends or edits the block, backs up, runs the test; `ssh_dir` and `config_path` default to `~/.ssh` and `~/.ssh/config`; `UseReport` is a frozen dataclass: `host: str`, `config_path: Path`, `before: str`, `after: str`, `changed: bool`, `backup: Path \| None`, `test: str` (`"authenticated"`, `"unknown-key"`, `"offline"`, `"server"` or `"skipped"`), `account: str` |
+
+`StoreFile`, `UseReport`, `store_files`, `set_identity_file` and `use_key` are exported in
+`__all__` (`StoreFile` and `UseReport`) and documented. The cli only collects, asks and prints.
+
+### 2.2 The tutorial contract (frozen 2026-12-15, ticket UkeyErgonomics, U3)
+
+A card (`TUTOS/01_…` to `05_…`) has these parts, in this order, and nothing else: (1) a title of
+five words or fewer, what you get; (2) the compact abstract, five answers one line each, with
+*You need* and *Time*; (3) the mermaid for dummies, `YOU ARE HERE` on the starting stage, no arrow
+label over three words; (4) the steps, one heading in the imperative per lifecycle stage, one
+`bash` block, then *You should see:* and the line that proves it; (5) *If it fails*, a table of
+three rows at most, message then what to do; (6) *Next*, one link to the next card and one to
+`docs/concepts.md`. **Budgets:** a card 100 lines at most, the map (`TUTOS/README.md`) 80, a
+paragraph 3 lines, a `bash` block 5 lines, a card diagram 8 nodes. `tests/test_tutorials.py`
+enforces them, checks that every `pixi run genkey …` line parses with `_parser()` and that every
+relative link in `TUTOS/`, `docs/` and `README.md` resolves. A card never asks the reader to edit
+`~/.ssh/config`: it shows `genkey use`.
 
 A key file, a config block or a UniversalKey written by an older release must still be read by
 a newer one, unless the change is a `MAJOR`; the CHANGELOG entry says what breaks, and what
