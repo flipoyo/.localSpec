@@ -166,7 +166,7 @@ for a file, 0700 for the directory), the `note:` line only when `n` is 2 or more
 holds the `ukey` and `crypt` files only, never a `bak` (D2); with `--since`, only those whose
 CHANGED is on or after that date, and its header reads `copy to your wallet: changed since DATE`;
 nothing to copy prints `  none`. No sealed file in the folder, or no folder: print
-`store: <directory>`, then `none yet: no sealed file here. Make the first with: genkey create EMAIL --universal`,
+`store: <directory>`, then `none yet: no sealed file here. Make the first with: genkey create --email EMAIL --universal`,
 exit 0. A bad date is a usage error (2).
 
 **`genkey list [--public] [--file [PATH]]`** (master password, as today). The three new columns
