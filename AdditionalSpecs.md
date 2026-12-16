@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S10 that every change must keep.
+atCGS, and the security rules S1 to S11 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -31,6 +31,8 @@ choosing a version level, read §2.
 graph TD
     CLI["genkey<br/>cli.py: arguments and printing"] --> KG["KeyGen<br/>keygen.py: all the logic"]
     CLI --> GC["GitCrypt<br/>gitcrypt.py"] --> KG
+    CLI --> CU["cleanup/<br/>local-memory-clean-up"] --> KG
+    CU --> GC
     CLI --> HO["read_host<br/>hosts.py"] --> KG
     API["Python caller<br/>from sshKeyGen import KeyGen"] --> KG
     KG --> SSH["~/.ssh<br/>key files, ssh config"]
@@ -56,6 +58,7 @@ except inside the frozen derivation strings of §5.
 | `src/sshKeyGen/keygen.py` | `KeyGen`, `SshKey`, the errors (`KeyGenError`, `PolicyError`, `UniversalKeyError`), the policy checks, `derive`, `__version__`, the UniversalKey and the crypt store, the ssh config | All the key logic. It imports neither `gitcrypt` nor `hosts`, so atCGS can still vendor it whole |
 | `src/sshKeyGen/gitcrypt.py` | `GitCrypt`, `GitCryptError`, `LockReport` | Runs `git-crypt`: bytes in, bytes out, knows nothing of the store. Imports `keygen`, never the reverse |
 | `src/sshKeyGen/hosts.py` | `HostEntry`, `read_host` | Reads the host inventory (§1.1). Imports `keygen` and `gitcrypt`, never the reverse |
+| `src/sshKeyGen/cleanup/` | The package of `genkey local-memory-clean-up` (§2.3): `report.py` (`CleanItem`, `CleanReport`, `LocalEnv`, `Seams`), `explore.py`, `clipboard.py` (places 1 and 2), `files.py` (places 3 to 5), `history.py` (place 8), `__init__.py` (`clean_up`, places 6 and 7) | Imports `keygen` and `gitcrypt`, never the reverse, so atCGS can still vendor `keygen.py` whole; asks no secret |
 | `src/sshKeyGen/cli.py` | The `genkey` parser | Collects arguments, reads secrets, prints. No logic: every action is a `KeyGen`, `GitCrypt` or `read_host` call |
 | `src/sshKeyGen/__main__.py` | `python -m sshKeyGen` | Calls `cli.main` |
 | `genkey.sh` | A shim for the old Bash script | Calls `genkey`; removed when the owner says so (KeyGenPackage D6) |
@@ -91,9 +94,9 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
-| **The files written** | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
+| **The files written** (and, for `local-memory-clean-up`, the two last lines of its output, which a script may read) | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
 
 **The crypt commands** (frozen 2026-12-14). Each takes a work tree, `.` by default;
 `crypt-lock` takes a folder. Each that reads or writes the store asks for the master password
@@ -291,6 +294,288 @@ A key file, a config block or a UniversalKey written by an older release must st
 a newer one, unless the change is a `MAJOR`; the CHANGELOG entry says what breaks, and what
 to do.
 
+### 2.3 Local memory clean-up (frozen 2026-12-16, ticket LocalMemoryCleanUp, LC1 to LC3)
+
+The ticket calls these C1 to C3; here they are **LC1 to LC3**, since §3 already holds atCGS's C1 to C6.
+`genkey local-memory-clean-up` cleans what handling secrets leaves on **the machine it runs on**, for
+the user running it: no fan-out over ssh, nothing installed, **no master password**; a real clean asks the
+**operating-system password of the user running it** (S11, owner 2026-12-16), and `--explore` and `--dry-run` ask nothing. It imports `keygen` (`KeyGen.store_files`) and `gitcrypt` (`GitCrypt.lock_all`) and nothing is
+added to them.
+
+**The command (LC3).**
+
+```
+genkey local-memory-clean-up [--explore | --dry-run] [--full] [--file PATH]... [--repo DIR]...
+                             [--os {debian,rhel}] [--yes] [--password-fd N]
+```
+
+| Option | Does |
+|---|---|
+| `--explore` | prints what the machine has (below), changes nothing; with `--dry-run`: usage error (2) |
+| `--dry-run` | prints the plan, key files **with their path**, changes nothing |
+| `--full` | the whole clipboard history of every manager, the whole trash, and every shell history file emptied (bash, zsh, fish, python), instead of the secret-like entries, the key files in the trash and the secret lines |
+| `--file PATH` (repeatable) | a regular file to clean even if not recognised as key material; counts as a hidden key |
+| `--repo DIR` (repeatable) | `GitCrypt.lock_all(DIR)`, as `genkey crypt-lock DIR` |
+| `--os debian\|rhel` | the system family, `debian` by default, never guessed; it words the install hints only |
+| `--yes` | no confirmation question; ignored with `--explore` and `--dry-run`. It never skips the password |
+| `--password-fd N` | the operating-system password read from file descriptor N, for scripts (S6); a real clean only |
+
+Exit status: 0 when no item of the report is `could-not`; 1 when one is, or when the user does not
+answer `y`; 2 a usage error. `--explore` exits 0 unless it cannot read the environment.
+`--dry-run` follows the same rule as a clean-up (a missing tool is `could-not`).
+
+**The operating-system password (a real clean only).** Before the plan is printed, the command asks
+`Operating-system password for <user>: ` with `getpass`, or reads it from `--password-fd` (S6). It is checked by
+`sudo`: `run(["sudo","-k"])`, then `run(["sudo","-S","-p","","-v"], input=<password> + b"\n")`, then
+`run(["sudo","-k"])` again, so that no cached credential counts and none is left; the password is never in an
+argument, an environment value, a log line, an exception text or a file, and is dropped as soon as the check
+is done. It is refused, **nothing cleaned**, exit 1, with: `no terminal: nothing cleaned. Give the operating-system
+password with --password-fd N, or run in a terminal` (no terminal and no fd), `no password given: nothing cleaned`
+(empty), `cannot check the password: sudo is not installed here. Nothing cleaned` (127), or `the operating-system
+password was not accepted (or this account may not use sudo): nothing cleaned`. The root user has no password to
+check and is not asked. An account that may not use `sudo` therefore cannot run a real clean; `--explore` and
+`--dry-run` still work for it. The seam is `cli._check_os_password(seams, fd) -> str | None` (`None` when accepted).
+
+**Order of a run.** The password, then plan (the same functions with `dry_run=True`), print it, **one** confirmation, then
+the places in this order (the lines of every output follow it): 1 clipboard selections; 2 clipboard
+manager histories; 3 trash; 4 key files out of place; 5 the store's `.bak`; 6 `--repo` folders;
+7 the agent; 8 shell history. The confirmation (text exact, one line, `input()`, only `y` or `yes`
+goes on):
+
+```
+<K> key file(s) out of place (<T> of them in the trash)
+--full: <F> shell history file(s), the whole clipboard history and the whole trash will be emptied
+Clean these <N> items? [y/N] 
+```
+
+printed after the plan lines (no key-file path in them). `<K>` counts items with `key` true, `<T>` those
+in the trash, `<F>` the history files; the second line only with `--full`; `<N>` is the number of plan
+items whose status is `would-clean`. Anything else than `y` or `yes`, or no terminal (`stdin` not a
+tty) without `--yes`: nothing is changed, exit 1, stderr `nothing cleaned` (with no terminal:
+`no terminal: nothing cleaned. Run again with --yes to clean without asking`).
+
+**The report (LC1)**, in `sshKeyGen/cleanup/report.py`:
+
+```python
+@dataclass(frozen=True)
+class CleanItem:
+    place: str       # "clipboard-selection" | "clipboard-history" | "trash" | "key-file"
+                     # | "store-backup" | "repo" | "agent" | "history" | "wallet"
+    target: str      # selection "CLIPBOARD"|"PRIMARY"|"SECONDARY"; manager name; "~/.local/share/Trash";
+                     # a key file's absolute path; "~/.bash_history:<line_no>"; "~/.ssh"
+    status: str      # "cleaned" | "not-found" | "could-not" | "kept" | "would-clean"
+    detail: str = "" # the reason, a hint, a count; never a path of a key file, a key, a clipboard text
+    key: bool = False   # a hidden key: counted by "hidden keys found"
+    kind: str = ""      # for key items: "ssh private key" | "git-crypt key" | "sealed file"
+                        # | "store-named file" | "named file"
+
+@dataclass
+class CleanReport:
+    items: list[CleanItem]
+    never_promised: list[str]      # NEVER_PROMISED, below
+    hidden_keys: int               # items with key=True whose status is not "kept"/"not-found", one per file
+    clipboard_entries: int         # entries removed from managers' histories + selections emptied
+    dry_run: bool = False
+    @property
+    def exit_code(self) -> int: ...                       # 1 if any status == "could-not", else 0
+    def lines(self, show_paths: bool = False) -> list[str]: ...   # items, then the not-promised block
+    def summary(self) -> list[str]: ...                   # the two last lines, below
+```
+
+Line of an item, `lines()`: `<label>: <target>: <status text>` plus `: <detail>` when `detail` is not
+empty. Labels: `clipboard selection`, `clipboard history`, `trash`, `key file`, `store backup`,
+`unlocked repository`, `ssh-agent`, `shell history`, `wallet`. Status texts: `cleaned`, `not found`,
+`could not clean`, `kept`, `would clean`. **A `key` item shows its `kind` instead of its `target`,
+unless `show_paths`** (only `--dry-run` passes it): `key file: ssh private key: cleaned`, and with
+paths `key file: /home/u/safe/x.key: would clean (ssh private key, 411 bytes)`. A `history` item
+carries its masked line in `detail` in the plan only; the run's items carry `1 line` or `emptied`. The
+block after the items is always:
+
+```
+not promised:
+  - the swap and hibernation files
+  - the memory of other running processes
+  - the blocks of a file already deleted (SSD, copy-on-write, journal): old data may survive
+  - a clipboard manager genkey does not know
+  - the shells still open: type history -c in each open terminal
+  - the wallet: never touched
+```
+
+and the run **always ends with exactly these two lines** (counts only, no name, no text, no password):
+
+```
+hidden keys found: <N>
+clipboard history cleaned: <M> entries
+```
+
+`--dry-run` ends with `hidden keys found: <N>` and `clipboard history would be cleaned: <M> entries`;
+`--explore` prints the same two lines, then `nothing changed` as its last line.
+
+```python
+NEVER_PROMISED: tuple[str, ...]   # the six texts above, without "  - "
+
+@dataclass(frozen=True)
+class LocalEnv:
+    os_family: str                       # "debian" | "rhel", from --os
+    session: str                         # "x11" | "wayland" | "tty" | "ssh"
+    desktop: str                         # XDG_CURRENT_DESKTOP, else DESKTOP_SESSION, else ""
+    clipboard_tools: list[str]           # names found on PATH
+    managers_running: list[str]          # manager names, below
+    managers_on_disk: dict[str, Path]    # manager name -> its history file or folder
+    trashes: list[Path]
+    histories: list[Path]                # existing, regular, not a symbolic link
+    agent: bool                          # SSH_AUTH_SOCK set and ssh-add -l answers 0 or 1
+    agent_keys: int = 0                  # count only
+    hints: list[str] = field(default_factory=list)             # what is missing, one line each, e.g.
+                                         # "clipboard: X11, no manager running, no xsel or xclip: could not clean (apt install xsel)"
+    def lines(self) -> list[str]: ...    # the --explore lines
+```
+
+Session: `wayland` when `WAYLAND_DISPLAY` is set or `XDG_SESSION_TYPE` is `wayland`; else `x11` when
+`DISPLAY` is set or `XDG_SESSION_TYPE` is `x11`; else `ssh` when `SSH_CONNECTION` is set; else `tty`.
+Managers (lower-case names, the keys of `managers_running` and `managers_on_disk`): `gpaste`, `copyq`,
+`clipit`, `parcellite`, `diodon`, `klipper`, `xfce4-clipman`, `cliphist`, `greenclip`; running means
+a process of the user (`proc_root/<pid>/comm`, owner = uid) of that program. Hints: install `xsel`
+(X11) or `wl-clipboard` (Wayland), `apt install <pkg>` for `debian`, `dnf install <pkg>` for `rhel`;
+printed, never run. The trashes: `<XDG_DATA_HOME or ~/.local/share>/Trash`, and `.Trash-<uid>` and
+`.Trash/<uid>` at each mount point of `proc_root/self/mounts` that exists, is a directory and is not a
+symbolic link.
+
+**`--explore` output**, in this order, stdout:
+
+```
+os family: <debian|rhel>
+session: <x11|wayland|tty|ssh> (desktop: <name or none>)
+clipboard tools: <names, comma separated, or none>
+clipboard managers running: <names or none>
+clipboard managers on disk: <names or none>
+trashes: <n>
+shell histories: <n> file(s)
+agent: <n> key(s) | none
+key files out of place: <n>
+kept in their proper place: ~/.ssh, <store directory>, .git/git-crypt/ of unlocked repositories, wallet data
+missing: <one hint line each, none if nothing is missing>
+hidden keys found: <N>
+clipboard history would be cleaned: <M> entries
+nothing changed
+```
+
+(`key files out of place` is a count, never a path.)
+
+**The seams (LC2).** Every function takes a keyword-only `seams: Seams | None = None` (`None` is the
+real machine), so a test needs no real clipboard, trash, home, history or agent:
+
+```python
+Runner = Callable[..., subprocess.CompletedProcess[bytes]]   # run(argv: list[str], input: bytes | None = None)
+
+@dataclass(frozen=True)
+class Seams:
+    run: Runner               # real: subprocess.run, no shell, bytes, 10 s timeout; a missing program
+                              # answers returncode 127, a timeout 124, never an exception
+    home: Path                # real: Path.home()
+    proc_root: Path           # real: Path("/proc")
+    environ: Mapping[str, str]  # real: os.environ
+    tmp: Path                 # real: Path("/tmp")
+    uid: int                  # real: os.getuid()
+    @staticmethod
+    def real() -> "Seams": ...
+```
+
+The place functions, all returning items in plan order and changing nothing when `dry_run`:
+
+| Function | Returns |
+|---|---|
+| `explore(os_family: str = "debian", *, seams=None) -> LocalEnv` | read-only; reads `environ`, the PATH, `proc_root`, `home`; runs only `ssh-add -l` |
+| `clipboard.clean(env, dry_run: bool, full: bool, *, seams=None) -> tuple[list[CleanItem], int]` | places 1 and 2; the int is the entries counted (histories' entries removed or that would be, plus each selection emptied, 1 each) |
+| `files.trash(env, dry_run: bool, full: bool, *, seams=None) -> list[CleanItem]` | place 3: one `key` item per key file in a trash (and its `.trashinfo`); with `full`, one item per trash (`detail` "<n> entries") |
+| `files.out_of_place(env, extra: list[Path], dry_run: bool, *, seams=None) -> list[CleanItem]` | place 4, with `kept` items; `extra` are the `--file` paths; one item per file, twice-found files once |
+| `files.store_backups(dry_run: bool, *, seams=None) -> list[CleanItem]` | place 5; `key` false |
+| `history.find(env, *, seams=None) -> list[HistoryHit]` | the secret lines, read-only |
+| `history.remove(hits: list[HistoryHit], *, seams=None) -> list[CleanItem]` | removes those entries, atomic, mode kept; a hit whose line changed since `find` is `could-not` |
+| `history.empty_all(env, dry_run: bool, *, seams=None) -> list[CleanItem]` | `--full`: every file of `env.histories` emptied (size 0, mode kept), one item per file |
+| `clean_up(env, options, *, seams=None, confirm=None) -> CleanReport` | the whole run (below) |
+
+```python
+@dataclass(frozen=True)
+class HistoryHit:
+    path: Path
+    line_no: int          # first physical line of the entry, from 1
+    masked: str           # the line with the secret replaced by ****, 80 characters at most
+    text: str = field(repr=False, compare=False)    # the raw entry; never printed
+
+@dataclass(frozen=True)
+class CleanOptions:
+    dry_run: bool = False
+    full: bool = False
+    files: tuple[Path, ...] = ()
+    repos: tuple[Path, ...] = ()
+    history: bool = True      # False for callers such as crypt-run, which skip place 8
+```
+
+`clean_up` plans, calls `confirm(plan: CleanReport) -> bool` when it is not `None` (the CLI passes
+the printing and the question; `None` means yes), raises `CleanCancelled(KeyGenError)` (message
+`nothing cleaned`) on a no, then cleans and returns the report. `plan(env, options, *, seams=None) ->
+CleanReport` is the dry run. Places 6 and 7: `--repo` runs `GitCrypt.lock_all(DIR)`, one `repo`
+item per folder with the counts in `detail` (no path); the agent is emptied with
+`run(["ssh-add", "-D"])`; no key, `not-found`. A history entry is one entry of its file (a zsh
+extended entry, a fish `- cmd:` entry with its `when:` and `paths:` lines, a line continued by `\`).
+`sshKeyGen.cleanup.__all__` and `sshKeyGen.__all__` export `CleanItem`, `CleanReport`, `CleanOptions`,
+`CleanCancelled`, `LocalEnv`, `explore`, `clean_up`; `Seams`, `HistoryHit` and the place modules stay
+in the subpackage.
+
+**The proper places** (never cleaned, listed `kept`): `~/.ssh/` whole; the store directory
+(`~/.cgs/.ukey`, or `$ATCGS_UKEYS`) whole, except its `*.bak` files (place 5); `.git/git-crypt/` of any
+work tree (until `crypt-lock`, S10). A copy of any of them elsewhere is cleaned, whatever its twin.
+**The wallet** (never touched, never entered, listed `kept`): any `*.kdbx` file; a directory named
+`.password-store` or `keyrings`, or, case-insensitively, `Bitwarden`, `1Password`, `Proton Pass` or
+`ProtonPass`, wherever the walk meets it.
+
+**The walk (place 4).** From `home`, plus the files of `tmp` and `environ["XDG_RUNTIME_DIR"]` owned by
+`uid`. It never follows or reports a symbolic link; skips `~/.cache`, `node_modules`, `.pixi`,
+`.git/objects`, the trashes (place 3), the proper places and the wallet; reads only the first 256
+bytes of a regular file of 1 MiB or less (the size limit does not apply to a *name* match: a level 3 or
+4 sealed file named `*.ukey` is found). **Recognisers**, a file is key material when:
+
+- its first bytes are `-----BEGIN ` and the first 256 bytes hold `PRIVATE KEY` (OpenSSH, RSA, EC, PGP): kind `ssh private key`;
+- it starts with the 12 bytes `\x00GITCRYPTKEY`: `git-crypt key` (**not** `\x00GITCRYPT\x00`, which is an encrypted repository file and is never matched);
+- it starts with `CGSG`: `sealed file`;
+- its name ends `.ukey`, `.ukey.bak` or `.crypt.ukey`: `store-named file`;
+- it is named with `--file`: `named file`.
+
+**Tracked files.** A candidate that git tracks is never removed, with or without `--full` (it would
+delete repository content, e.g. `tests/fixtures/*.ukey`): it becomes an item `place` `key-file`, status
+`kept`, detail `tracked by git`, `key` true with its kind (so a run other than `--dry-run` shows the kind, not the path), but `kept` is never counted in `hidden keys found` nor in the confirmation's key-file count. A file is
+tracked when `run(["git", "-C", <its directory>, "ls-files", "--error-unmatch", "--", <its name>])` answers
+returncode 0 (a directory outside any work tree, or no `git`, answers non-zero: not tracked). The git
+call goes through the `run` seam, never a real `git` in a test. An untracked key file inside a work
+tree (a stray key in a clone) stays in scope. `--file` of a tracked file: `kept`, `tracked by git`.
+
+`--file` of a path in a proper place or the wallet, or a symbolic link, or a directory: `could-not`
+with the reason, nothing touched; a path that does not exist: `not-found`. **Removal** of a key file:
+one pass of random bytes over the whole size, `fsync`, unlink (mode raised to 0600 first when it is
+the user's own); a trashed key file is overwritten the same way, its `.trashinfo` unlinked; other
+trash entries (`--full`) are unlinked, a directory with `shutil.rmtree` that never follows a link.
+
+**Secret-like clipboard entries** (default, no `--full`): text starting `-----BEGIN ` with
+`PRIVATE KEY`; a match of `\bgh[pousr]_[A-Za-z0-9]{20,}`, `\bglpat-[A-Za-z0-9_-]{20,}` or
+`\bAKIA[0-9A-Z]{16}\b`; or a single word of 16 characters or more with no whitespace. **Secret shell
+history lines** (default): a match of `--password(?![-\w])(=|\s+)\S+`, `(?i)\bpassword=\S+`,
+`\b(mysql|sshpass)\b.*\s-p\S+`, the three token patterns above, `PRIVATE KEY`, or
+`\bgit-crypt\s+unlock\s+\S+` (`genkey --password-fd 0` is **not** a hit). Masking replaces the secret
+part (the value, the token, the key path; the whole line for `PRIVATE KEY`) by `****`. A clipboard
+entry is passed to a manager's client on stdin or by index, **never in an argument** (S6).
+
+**Managers, what is promised.** Running manager with a client: default, the secret-like entries
+removed one by one (`copyq remove`, `gpaste-client delete`, `cliphist delete`); `--full`, the whole
+history (`gpaste-client empty`, CopyQ, Klipper over D-Bus, `cliphist wipe`, `greenclip clear`). A
+manager that cannot remove one entry: `could-not`, detail `could not clean selectively: use --full`.
+One not running with a history file on disk: without `--full`, `could-not`, detail
+`on disk only, <N> entries: use --full`; with `--full` the file is removed. No manager found: one item
+`clipboard-history`, target `any manager`, `not-found`. A selection with no tool (X11: `xsel` or
+`xclip`; Wayland: `wl-copy`): `could-not`, detail the hint of `LocalEnv.hints`; a session `tty` or
+`ssh` with no display: `not-found`, detail `no clipboard in this session`. Selections: X11
+`CLIPBOARD`, `PRIMARY`, `SECONDARY`; Wayland `CLIPBOARD`, `PRIMARY`.
+
 ## 3. The compatibility contract with atCGS
 
 A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
@@ -341,6 +626,7 @@ something is. Each has a test or a documented check.
 | S8 | A flipped bit and a wrong password are refused; no private key appears in clear in the store; two stores of one user differ |
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
 | S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is) |
+| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git; never touches a proper place or the wallet's data; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks no master password, and for a real clean only the operating-system password of the user running it, read with `getpass` or `--password-fd` and checked by `sudo` on its standard input, never in an argument (`--explore` and `--dry-run` ask nothing); puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
@@ -372,6 +658,9 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
   unreadable. A new derivation gets a new string (`…/v2`), and the old one stays readable.
 - C1's salt string and Argon2id costs.
 - A key name a released version wrote: `genkey` must still find it.
+- `local-memory-clean-up`'s option names, the two exact count lines `hidden keys found: <N>` and
+  `clipboard history cleaned: <M> entries`, its exit codes, and the rule that its report holds counts
+  and never a name, a text or a password (S11).
 
 ## 6. Platforms
 
