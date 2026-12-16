@@ -315,7 +315,7 @@ genkey local-memory-clean-up [--explore | --dry-run] [--full] [--file PATH]... [
 | `--dry-run` | prints the plan, key files **with their path**, changes nothing |
 | `--full` | the whole clipboard history of every manager, the whole trash, and every shell history file emptied (bash, zsh, fish, python), instead of the secret-like entries, the key files in the trash and the secret lines |
 | `--file PATH` (repeatable) | a regular file to clean even if not recognised as key material; counts as a hidden key |
-| `--repo DIR` (repeatable) | `GitCrypt.lock_all(DIR)`, as `genkey crypt-lock DIR` |
+| `--repo DIR` (repeatable) | `GitCrypt.lock_all(DIR)`, as `genkey crypt-lock DIR`; DIR must exist (`no such folder`), be a folder, not a symbolic link, and its `realpath` under the real home, else `could-not`, detail `not a folder under your home`; nothing is walked or locked outside home |
 | `--os debian\|rhel` | the system family, `debian` by default, never guessed; it words the install hints only |
 | `--yes` | no confirmation question; ignored with `--explore` and `--dry-run`. It never skips the master password |
 | `--email E` | the e-mail of the UniversalKey on this machine; **required for a real clean**, unused by `--explore` and `--dry-run` |
@@ -354,7 +354,7 @@ printed after the plan lines (no key-file path in them). `<K>` counts items with
 in the trash, `<F>` the history files; the second line only with `--full`; `<N>` is the number of plan
 items whose status is `would-clean`. Anything else than `y` or `yes`, or no terminal (`stdin` not a
 tty) without `--yes`: nothing is changed, exit 1, stderr `nothing cleaned` (with no terminal:
-`no terminal: nothing cleaned. Run again with --yes to clean without asking`).
+`no terminal: nothing cleaned. Run in a terminal, or give --yes, --email and --password-fd N`).
 
 **The report (LC1)**, in `sshKeyGen/cleanup/report.py`:
 
@@ -462,7 +462,7 @@ clipboard history would be cleaned: <M> entries
 nothing changed
 ```
 
-(`key files out of place` is a count, never a path.)
+(`key files out of place` is a count, never a path.) `--explore` also prints `unreadable folders skipped: <N>` (a count of folders the walk could not read) just before `hidden keys found`.
 
 **The seams (LC2).** Every function takes a keyword-only `seams: Seams | None = None` (`None` is the
 real machine), so a test needs no real clipboard, trash, home, history or agent:
@@ -489,7 +489,7 @@ The place functions, all returning items in plan order and changing nothing when
 |---|---|
 | `explore(os_family: str = "debian", *, seams=None) -> LocalEnv` | read-only; reads `environ`, the PATH, `proc_root`, `home`; runs only `ssh-add -l` |
 | `clipboard.clean(env, dry_run: bool, full: bool, *, seams=None) -> tuple[list[CleanItem], int]` | places 1 and 2; the int is the entries counted (histories' entries removed or that would be, plus each selection emptied, 1 each) |
-| `files.trash(env, dry_run: bool, full: bool, *, seams=None) -> list[CleanItem]` | place 3: one `key` item per key file in a trash (and its `.trashinfo`); with `full`, one item per trash (`detail` "<n> entries") |
+| `files.trash(env, dry_run: bool, full: bool, *, seams=None) -> list[CleanItem]` | place 3: one `key` item per key file in a trash (and its `.trashinfo`); with `full`, one item per trash (`detail` "<n> entries", "1 entry" for one) |
 | `files.out_of_place(env, extra: list[Path], dry_run: bool, *, seams=None) -> list[CleanItem]` | place 4, with `kept` items; `extra` are the `--file` paths; one item per file, twice-found files once |
 | `files.store_backups(dry_run: bool, *, seams=None) -> list[CleanItem]` | place 5; `key` false |
 | `history.find(env, *, seams=None) -> list[HistoryHit]` | the secret lines, read-only |
@@ -547,23 +547,36 @@ bytes of a regular file of 1 MiB or less (the size limit does not apply to a *na
 **Tracked files.** A candidate that git tracks is never removed, with or without `--full` (it would
 delete repository content, e.g. `tests/fixtures/*.ukey`): it becomes an item `place` `key-file`, status
 `kept`, detail `tracked by git`, `key` true with its kind (so a run other than `--dry-run` shows the kind, not the path), but `kept` is never counted in `hidden keys found` nor in the confirmation's key-file count. A file is
-tracked when `run(["git", "-C", <its directory>, "ls-files", "--error-unmatch", "--", <its name>])` answers
-returncode 0 (a directory outside any work tree, or no `git`, answers non-zero: not tracked). The git
+tracked by this order: no `.git` entry in its directory or any ancestor means not tracked (git is not run); else `run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false", "--literal-pathspecs", "-C", <its directory>, "ls-files", "--error-unmatch", "--", "./<its name>"])`: returncode 0 is tracked; returncode 1 without `not a git repository` is untracked; **any other outcome (127, 124, 128, a raise) means we cannot tell**: the file is `kept`, detail `could not tell if git tracks it`, never removed, not counted as a hidden key. The git
 call goes through the `run` seam, never a real `git` in a test. An untracked key file inside a work
 tree (a stray key in a clone) stays in scope. `--file` of a tracked file: `kept`, `tracked by git`.
+
+**Every git and git-crypt call** (the cleaner's, and `GitCrypt`'s for `--repo`) carries the three `-c` options above right after `git`, and the real runner sets `GIT_CONFIG_NOSYSTEM=1`, `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` and `GIT_CONFIG_COUNT`/`KEY`/`VALUE` for the same three settings (so the git that git-crypt starts obeys them too): a repository's own config never runs a program for us, and `--explore` and `--dry-run` never run one. The seam `run(argv, input)` has no env, so the env is set inside the real runner.
+
+**`--file` path.** The parent folder is resolved with `realpath` (`..` and every link), the last name stays as given (a final symbolic link is refused), and every decision (proper place, wallet, tracked, scope) runs on the resolved path; one outside the real home, `/tmp` and the runtime folder is `could-not`, detail `outside this home`. A store-named target (under the store folder) is shown `~/.cgs/.ukey/<store file>`, and a `.bak` item `~/.cgs/.ukey/<backup file>`, in a real run and in the plan printed before its confirmation; the exact path or name shows only under the user's `--dry-run` (an explicit `show_paths`, since that plan pass is itself a dry pass). `--password-fd` must be 0 to 1048576 (a usage error otherwise); an unreadable one is `cannot read the password from file descriptor N`.
+
+**Proper places.** A path with a `.git` component followed later by a `git-crypt` component (`.git/modules/<sub>/git-crypt`, a linked worktree's git dir), or `git-crypt/keys` next to a `HEAD` file (a bare repository), is a proper place anywhere under home.
+
+**Trash.** A trash whose root, `files` or `info` is a symbolic link, or whose real path leaves the home it is in (a parent link), is `could-not`, detail `a symbolic link`, and nothing in it is touched. The trash's `files` and `info` folders are opened once (`O_DIRECTORY|O_NOFOLLOW`, same device) and every listing, overwrite and removal is relative to those descriptors, so a folder swapped for a link meanwhile is never followed. An entry is removed by what `lstat` says (a link is unlinked, never entered). An entry's `.trashinfo` goes only when its `files` entry is gone.
+
+**Overwriting.** A file is opened with `O_NOFOLLOW` and checked by `fstat`: a regular file, the same (device, inode) and the same real parent as the plan saw (the plan's items carry them), else `could-not`, detail `changed since the plan`. A file with more than one name (`st_nlink > 1`) is unlinked without being overwritten, detail `hard link: removed without overwriting`.
+
+**Shell history scope.** A `HISTFILE` outside the real home is never listed, read or rewritten: one `history` item, `kept`, detail `outside this home`.
+
+**Printed text.** All text from the filesystem (paths, names, details) goes through `report.safe_text()`: `os.fsdecode`, then every control, format or separator character (newline, CR, ESC, DEL, C1) becomes `?`, a lone surrogate shows as `\udcXX`, and what the terminal's encoding cannot show is escaped. Counts read `1 entry` / `N entries` (the two frozen final lines stay literal).
 
 `--file` of a path in a proper place or the wallet, or a symbolic link, or a directory: `could-not`
 with the reason, nothing touched; a path that does not exist: `not-found`. **Removal** of a key file:
 one pass of random bytes over the whole size, `fsync`, unlink (mode raised to 0600 first when it is
 the user's own); a trashed key file is overwritten the same way, its `.trashinfo` unlinked; other
-trash entries (`--full`) are unlinked, a directory with `shutil.rmtree` that never follows a link.
+trash entries (`--full`) are unlinked, a directory emptied by descriptor (`dir_fd`, `O_NOFOLLOW`) and removed, never following a link.
 
 **Secret-like clipboard entries** (default, no `--full`): text starting `-----BEGIN ` with
 `PRIVATE KEY`; a match of `\bgh[pousr]_[A-Za-z0-9]{20,}`, `\bglpat-[A-Za-z0-9_-]{20,}` or
 `\bAKIA[0-9A-Z]{16}\b`; or a single word of 16 characters or more with no whitespace. **Secret shell
 history lines** (default): a match of `--password(?![-\w])(=|\s+)\S+`, `(?i)\bpassword=\S+`,
-`\b(mysql|sshpass)\b.*\s-p\S+`, the three token patterns above, `PRIVATE KEY`, or
-`\bgit-crypt\s+unlock\s+\S+` (`genkey --password-fd 0` is **not** a hit). Masking replaces the secret
+`\b(mysql|sshpass)\b.*\s-p\S+`, `\bsshpass\b[^|;&]*?\s-p\s+\S+`, `(?i)\b\w*(KEY|TOKEN|SECRET|PASSWORD|PASSWD)\w*=("[^"]*"|'[^']*'|\S+)` (so `export NAME=value` too), the three token patterns above, `PRIVATE KEY`, or
+`\bgit-crypt\s+unlock\s+\S+` (`genkey --password-fd 0` is **not** a hit; the assignment value is masked `****`, whatever its length). Masking replaces the secret
 part (the value, the token, the key path; the whole line for `PRIVATE KEY`) by `****`. A clipboard
 entry is passed to a manager's client on stdin or by index, **never in an argument** (S6).
 
@@ -628,7 +641,7 @@ something is. Each has a test or a documented check.
 | S8 | A flipped bit and a wrong password are refused; no private key appears in clear in the store; two stores of one user differ |
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
 | S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is) |
-| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git; never touches a proper place or the wallet's data; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
+| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git or one whose tracking it cannot tell; resolves a `--file` parent with `realpath` and works on that path; walks only the real home, `/tmp` and the runtime folder (the last two for the user's own files only) and never locks outside the real home; runs no program named by a repository's config (a `--repo` or `crypt-lock` repository whose local config has a filter other than git-crypt's own, `core.fsmonitor`, a hooks path, `core.sshCommand`, pager, editor, askPass, `diff.external`, a textconv, a credential helper, an alias or an include is skipped, `its git configuration runs a program (filter): not locked`, read with `git config --local --null --list` before any `git status` or lock); never overwrites a file with several names; prints every filesystem text through `safe_text`; never touches a proper place or the wallet's data; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
