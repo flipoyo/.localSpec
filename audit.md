@@ -36,7 +36,7 @@ graph LR
 |---|---|---|---|
 | 1 | `pixi run lint` reports shellcheck findings that predate the Operating Space (SC2034 `ADMINSYS_VERSION` unused, SC2016, SC2020, …) | `lib/common.sh`, `common/*.sh` | none yet |
 | 2 | `os/debian` ran once on a real machine (Debian 13, two applies, 0.6.3, Molo1Takeover); `os/rhel` has not, and the refusal of a group-writable `/opt/adminSys` is not shown on a host | `os/debian/` | `Molo1Takeover` (done for Debian); `Htb1Takeover` for AlmaLinux |
-| 3 | No test suite: the gate is syntax, shellcheck and `sys detect`; nothing checks that a command reaches the state it claims | the repository | `AsPackage` delivered tests on fakes; `AsPackageFinal` for the run on a container |
+| 3 | No test suite: the gate is syntax, shellcheck and `sys detect`; nothing checks that a command reaches the state it claims | the repository | `AsPackage` delivered tests on fakes; `Molo1Takeover` (archived) ran them on a real Debian host; no container run |
 | 4 | No `check-spectree` task: the agreement of `AgenticManifest.md` with `.config/as-dev-beta.cgs`, and of `digest.md` with its sources, is kept by hand | the Pixi tasks | none yet |
 | 5 | The commit history carries several identities of the owner (`pm.me`, `minesparis`, `users.noreply`); `flipoyo@pm.me` is verified on no GitHub account, so those commits show unlinked | git history | sshKeyGen `GitIdentities` |
 | 6 | The server install (`as.cgs`) clones adminSys through a git `insteadOf` rule to reach the deploy-key alias; nothing checks it is set before `bootstrap` | `TUTOS/Config-server-Infra-DigitalTwin.md` step 5 | sshKeyGen `GitIdentities` (aliases per account) |

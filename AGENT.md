@@ -31,7 +31,7 @@ graph TD
 | Agent | This project's scope |
 |---|---|
 | **Orchestration** | `AdditionalSpecs.md`, `audit.md`, and the planning tickets under `.agent/.local/.dev/DevTickets/`, named and filed per `.agent/.distant/ticket/TICKETLIFECYCLE.md`. |
-| **Dev** | Bash: `bin/`, `common/`, `lib/`, `os/`. Python: `src/adminsys/` and `tests/` (tickets `AsPackage`, then `AsPackageFinal`). |
+| **Dev** | Bash: `bin/`, `common/`, `lib/`, `os/`. Python: `src/adminsys/` and `tests/` (tickets `AsPackage`, then `Molo1Takeover`, archived). |
 | **CI/CD** | There is no CI. The role keeps the local gate run before every commit: `pixi run lint` (`bash -n` and shellcheck), `pixi run sys detect`, `pixi run check-public`, the integrity guard of [AgentConduct.md](../../.distant/dev-sync/AgentConduct.md) §4.5 (and its `pre-commit` hooks, installed per clone as [as-dev.md](../.dev/as-dev.md) *Bootstrapping* says), and the Pixi environments. |
 | **Editing** | The root `README.md`, `CLASSIFICATION.md`, `CHANGELOG.md`, `docs/`, `TUTOS/`, the Markdown under `DevTickets/`, and Mermaid diagrams. The README stays the admin's front page, in the order of an install. |
 | **Maths** | Not used. |

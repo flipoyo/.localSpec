@@ -50,8 +50,8 @@ The administration of Linux-like servers, and in the DigitalTwin infrastructure 
 layout. It is bash (`bin/sys`) and, since 0.2.0, also a class-based Python package
 `adminsys` with the `asys` command line (ticket `AsPackage`, delivered: the core, the OS
 families, the resources, `plan` and `apply`, the roles `base`, `build`, `ssh-harden`, `gate`
-and `twin-host`; tested on fakes only, parity with `bin/sys base` not proven; continued by
-`AsPackageFinal`). The package
+and `twin-host`; tested on fakes, then run on a real Debian 13 host by `Molo1Takeover`, archived 2026-12-16;
+parity with `bin/sys base` not proven; AlmaLinux is `Htb1Takeover`'s). The package
 follows the rules below; §8 is its frozen interface.
 
 ## 2. The layout
