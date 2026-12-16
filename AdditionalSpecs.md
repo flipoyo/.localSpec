@@ -298,15 +298,15 @@ to do.
 
 The ticket calls these C1 to C3; here they are **LC1 to LC3**, since §3 already holds atCGS's C1 to C6.
 `genkey local-memory-clean-up` cleans what handling secrets leaves on **the machine it runs on**, for
-the user running it: no fan-out over ssh, nothing installed, **no master password**; a real clean asks the
-**operating-system password of the user running it** (S11, owner 2026-12-16), and `--explore` and `--dry-run` ask nothing. It imports `keygen` (`KeyGen.store_files`) and `gitcrypt` (`GitCrypt.lock_all`) and nothing is
+the user running it: no fan-out over ssh, nothing installed. A real clean asks the **master password** of the
+UniversalKey on this machine (S11, owner 2026-12-16); `--explore` and `--dry-run` ask nothing. It imports `keygen` (`KeyGen.store_files`) and `gitcrypt` (`GitCrypt.lock_all`) and nothing is
 added to them.
 
 **The command (LC3).**
 
 ```
 genkey local-memory-clean-up [--explore | --dry-run] [--full] [--file PATH]... [--repo DIR]...
-                             [--os {debian,rhel}] [--yes] [--password-fd N]
+                             [--os {debian,rhel}] [--yes] [--email E] [--password-fd N]
 ```
 
 | Option | Does |
@@ -317,26 +317,28 @@ genkey local-memory-clean-up [--explore | --dry-run] [--full] [--file PATH]... [
 | `--file PATH` (repeatable) | a regular file to clean even if not recognised as key material; counts as a hidden key |
 | `--repo DIR` (repeatable) | `GitCrypt.lock_all(DIR)`, as `genkey crypt-lock DIR` |
 | `--os debian\|rhel` | the system family, `debian` by default, never guessed; it words the install hints only |
-| `--yes` | no confirmation question; ignored with `--explore` and `--dry-run`. It never skips the password |
-| `--password-fd N` | the operating-system password read from file descriptor N, for scripts (S6); a real clean only |
+| `--yes` | no confirmation question; ignored with `--explore` and `--dry-run`. It never skips the master password |
+| `--email E` | the e-mail of the UniversalKey on this machine; **required for a real clean**, unused by `--explore` and `--dry-run` |
+| `--password-fd N` | the master password read from file descriptor N, for scripts (S6); a real clean only |
 
 Exit status: 0 when no item of the report is `could-not`; 1 when one is, or when the user does not
 answer `y`; 2 a usage error. `--explore` exits 0 unless it cannot read the environment.
 `--dry-run` follows the same rule as a clean-up (a missing tool is `could-not`).
 
-**The operating-system password (a real clean only).** Before the plan is printed, the command asks
-`Operating-system password for <user>: ` with `getpass`, or reads it from `--password-fd` (S6). It is checked by
-`sudo`: `run(["sudo","-k"])`, then `run(["sudo","-S","-p","","-v"], input=<password> + b"\n")`, then
-`run(["sudo","-k"])` again, so that no cached credential counts and none is left; the password is never in an
-argument, an environment value, a log line, an exception text or a file, and is dropped as soon as the check
-is done. It is refused, **nothing cleaned**, exit 1, with: `no terminal: nothing cleaned. Give the operating-system
-password with --password-fd N, or run in a terminal` (no terminal and no fd), `no password given: nothing cleaned`
-(empty), `cannot check the password: sudo is not installed here. Nothing cleaned` (127), or `the operating-system
-password was not accepted (or this account may not use sudo): nothing cleaned`. The root user has no password to
-check and is not asked. An account that may not use `sudo` therefore cannot run a real clean; `--explore` and
-`--dry-run` still work for it. The seam is `cli._check_os_password(seams, fd) -> str | None` (`None` when accepted).
+**The master password (a real clean only).** Before the plan is printed, the command asks
+`Master password (16+ characters): ` with `getpass`, or reads it from `--password-fd` (S6), and opens **this
+machine's UniversalKey** with `--email` and that password (`KeyGen(email, master)`, then `universal_open` of
+`universal_path()`): the requester is the owner when it opens. The password is never in an argument, an
+environment value, a log line, an exception text or a file. It is refused, **nothing cleaned**, exit 1, with:
+`--email is required for a real clean (the e-mail of your UniversalKey): nothing cleaned`; `no terminal: nothing
+cleaned. Give the master password with --password-fd N, or run in a terminal` (no terminal and no fd); the rule S3
+sentence when the password is too short or too common; or `no UniversalKey on this machine opens with this e-mail
+and master password: nothing cleaned` (a wrong e-mail or password names another file, so it is not found; it does
+not say which). **A machine with no UniversalKey for that e-mail cannot run a real clean**, since there is nothing
+to check against: clean it *before* deleting the sealed file there. `--explore` and `--dry-run` still work. The seam
+is `cli._check_requester(args) -> str | None` (`None` when accepted).
 
-**Order of a run.** The password, then plan (the same functions with `dry_run=True`), print it, **one** confirmation, then
+**Order of a run.** The master password, then plan (the same functions with `dry_run=True`), print it, **one** confirmation, then
 the places in this order (the lines of every output follow it): 1 clipboard selections; 2 clipboard
 manager histories; 3 trash; 4 key files out of place; 5 the store's `.bak`; 6 `--repo` folders;
 7 the agent; 8 shell history. The confirmation (text exact, one line, `input()`, only `y` or `yes`
@@ -626,7 +628,7 @@ something is. Each has a test or a documented check.
 | S8 | A flipped bit and a wrong password are refused; no private key appears in clear in the store; two stores of one user differ |
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
 | S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is) |
-| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git; never touches a proper place or the wallet's data; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks no master password, and for a real clean only the operating-system password of the user running it, read with `getpass` or `--password-fd` and checked by `sudo` on its standard input, never in an argument (`--explore` and `--dry-run` ask nothing); puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
+| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git; never touches a proper place or the wallet's data; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
