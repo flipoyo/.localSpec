@@ -54,6 +54,7 @@ graph LR
 - adminSys writes no SSH `Host` block: genkey reads the same `hosts.toml` and writes them. — `AdditionalSpecs.md` §8.15.5
 - An unlocked clone of the secrets repository lives on the admin's own machine only, never on a host. — `AdditionalSpecs.md` §8.15.7 (D4), `docs/04-secrets-git-crypt.md`
 - The `secrets/**` rule of `.gitattributes` stays one release as a guard, then goes; nobody creates or pushes the secrets repository but the owner. — `AdditionalSpecs.md` §8.15.6, §8.15.7
+- A `Directory` with `mode=""` leaves the mode as found, neither set nor checked; the twin-host role uses it for `/home/<account>/.cgs` only (D7). — `AdditionalSpecs.md` §8.13.5
 - Python work goes through `pixi`, never bare `pip`, `python -m pip` or `venv`. — `DevSpecs.md` §Python Environment and Package Management
 
 ## The two levels
@@ -86,7 +87,7 @@ graph LR
 - `cgitsync status`, run from the tree's own root, must show `errors=0`. — `as-dev.md` step 3
 - `check-public` scans only the files git tracks, so it is run again after the lanes' files are staged or committed; a test never holds a whole private-key armor line. — `as-dev.md` §Testing, step 3
 - A lane's worktree is cut from the committed HEAD; the lead checks it and creates it itself when the harness used a stale `origin/HEAD`. — `CLAUDE.md` §When the owner says implement
-- The guards allow the module path `adminsys.resources.service`, the one string `.ukey` in `roles/twin_host.py`, and the refusal markers in `resources/omniscience.py` and `resources/authorized_key.py`, and nothing else. — `AdditionalSpecs.md` §8.11 row 18
+- The guards allow the module path `adminsys.resources.service`, the one string `.ukey` in `roles/twin_host.py` (the key folder, reached as `.cgs/.ukey`), and the refusal markers in `resources/omniscience.py` and `resources/authorized_key.py`, and nothing else. — `AdditionalSpecs.md` §8.11 row 18
 - A worker's working copy never enters a commit: `tree_integrity.py` runs from the root of every repository the change touched, and no commit message is delivered while it refuses. — `AgentConduct.md` §4.5, `as-dev.md` step 3
 - The integrity guard is installed as a `pre-commit` hook in the project and each `.agent/.local/*` mount, once per clone; it never overwrites an existing hook. — `AgentConduct.md` §4.5 step 4, `as-dev.md` §Bootstrapping
 - Every change to `bin/`, `common/`, `lib/`, `os/`, `.config/`, a task or a user document runs `cgitsync version bump <level>`, `patch` at least; never hand-edit a version field. — `as-dev.md` step 4, `Versioning.md` (.dev)

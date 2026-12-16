@@ -590,8 +590,10 @@ def load_gate(path: Path) -> Gate: ...                    # tomllib, then valida
   replaces the `as-dev` public group, the `/data` and `/data/twin` modes and the rule
   that adminSys makes nothing in a user's home, which this section held until 0.3.0.
   The private area `Twin.area` (default `/var/twin/<account>`), `account:account`, `0750`;
-  `/home/<account>/.ukey`, an **empty** directory, `account:account`, `0700`, the only
-  UniversalKey place; and the one-level parent of each private area (`root:root`, `0755`,
+  `/home/<account>/.cgs`, made with the account's default mode (owner `account:account`), and
+  inside it `/home/<account>/.cgs/.ukey`, an **empty** directory, `account:account`, `0700`, the
+  only UniversalKey place (genkey's `~/.cgs/.ukey`; Molo1Takeover D7, frozen 2026-12-16; no host
+  was applied with the old `/home/<account>/.ukey`, so nothing migrates); and the one-level parent of each private area (`root:root`, `0755`,
   left out when a level owns it) are unchanged. **Nothing is created in `/run`**. No key
   is created, read or written (D6 of AsPackage: `asys apply` makes accounts and areas,
   never calls `cgitsync bootstrap`).
@@ -770,13 +772,13 @@ which lane changes.
 | 16 | `FakeRunner.mark_applied` stays "flip a query to 0": a returncode argument is not needed by any lane yet | none |
 | 17 | The command log "written before the command runs" is tested on the real `Runner` (`test_core.py`); `FakeRunner` records `calls` and `queries` but writes no log | none |
 
-| 18 | Guards: the OS-name guard ignores the module path `adminsys.resources.service` (and `resources.service`) and still flags a unit such as `sshd.service`; the secret guard allows the one string `.ukey` in `roles/twin_host.py` only (an empty directory name, never a file read), and still flags any other `.ukey` string anywhere | L8 |
+| 18 | Guards: the OS-name guard ignores the module path `adminsys.resources.service` (and `resources.service`) and still flags a unit such as `sshd.service`; the secret guard allows the one string `.ukey` in `roles/twin_host.py` only, now reached as `.cgs/.ukey` (an empty directory name, never a file read), and still flags any other `.ukey` string anywhere | L8 |
 | 19 | `roles/base.py` imports `Service` normally (`from adminsys.resources.service import Service`); the `vars()` workaround goes once the guard of 18 is merged | J1 |
 | 20 | `GateRole` includes the TWIN places (`TwinHostRole(gate.twins)`); `twin-host` stays usable alone, duplicates are planned once | J2 |
 | 21 | The roles are delivered without the system upgrade, the package index refresh, the extra repositories, a file resource (intrusion-guard jail, tmpfiles) and the skip-a-missing-package behaviour of `sys base`: parity with `bin/sys base` is not claimed; follow-up ticket (the `OsFamily` commands exist, resources must wrap them) | none, new ticket |
 | 22 | `tests/parity/` cannot pass on a fresh container until the harness installs the package inside it (`run_asys`); it is a skeleton until then | follow-up ticket |
 
-| 23 | Owner: the agent-socket directory `/run/adminsys/agent/<account>` is dropped (nothing in `/run`); `.ukey` is the only UniversalKey place (§8.6) | J2 (done), J3 (done) |
+| 23 | Owner: the agent-socket directory `/run/adminsys/agent/<account>` is dropped (nothing in `/run`); `.cgs/.ukey` is the only UniversalKey place (§8.6, §8.13.2) | J2 (done), J3 (done) |
 | 24 | Owner: `Twin.area` is optional and means the private area, default `/var/twin/<account>`; the public area `/data/twin/<account>` is derived by the role. Its group and the parents' modes are amended by §8.13 (`account:devx-<account>` `2770`, `/data/twin` `root:root` `0755`) | L5, J2 (done) |
 | 25 | `roles/twin_host.py` imports `PUBLIC_ROOT` from `gate/schema.py` (one source), its description holds no phrase the secret guard reads as a key, and the schema refuses a private area at or below `/data/twin` | J2, L5 |
 
@@ -837,7 +839,9 @@ so an account is at most **27** (32 minus the 5 of `devx-`).
 | `/data/twin/<account>` | `<account>:devx-<account>`, `2770` | **development** data, and the outputs the pipeline publishes (`.bin`) | the account and the twin's DEVX group; **no USRX access**: no mode or ACL names `usrx-<account>` |
 | `/home/<login>`, `/home/<login>/twin` | `<login>:<login>`, `0710`, with ACL `u:<account>:--x` for each twin the person holds | traverse path only, so the account can reach its leaf | the person; each account may traverse |
 | `/home/<login>/twin/<account>` | `<login>:<account>`, `2770` | the twin's **answer** to that person (the HTAS API answer) | the person (owner); the account writes (group) |
-| `/home/<account>/.ukey` | `<account>:<account>`, `0700` | an empty folder, the only UniversalKey place | the account |
+| `/home/<account>/.cgs` | `<account>:<account>`, the account's default mode (not forced) | parent of the UniversalKey place; also holds the Operating Spaces the account installs | the account |
+| `/home/<account>/.cgs/.ukey` | `<account>:<account>`, `0700` | an empty folder, the only UniversalKey place (genkey's `~/.cgs/.ukey`; was `/home/<account>/.ukey` until Molo1Takeover) | the account |
+| `/data/twin/<account>/dvc-store/`, `/data/twin/<account>/.dvc-cache/` | inside the `2770` place above | a twin's DVC remote store and cache on a host (Molo1Takeover D3); no shared cache across twins | the account and the twin's DEVX group |
 
 Nothing else is made in a person's home. `/dat` does not exist, and `/data` is no longer
 `as-dev`.
@@ -984,7 +988,7 @@ twins and no `orx`:
    root, root, "0755")`, and the one-level parent of each private area as today.
 3. Per twin: `Group(twin_group("DEVX", a))`, `Group(twin_group("USRX", a))`,
    `User(a, shell="/bin/bash")`, the private area (`a:a`, `0750`), the public area
-   (`a:devx-a`, `2770`), `/home/a/.ukey` (`a:a`, `0700`).
+   (`a:devx-a`, `2770`), `/home/a/.cgs` (`a:a`, default mode), `/home/a/.cgs/.ukey` (`a:a`, `0700`).
 4. For each login that holds a level and is not in `orx`: `User(login, shell="")`. An empty
    `shell` makes `User` leave an existing login shell alone and use the system default for a
    new account. No sudo group, no key, no password.
@@ -994,6 +998,10 @@ twins and no `orx`:
    acl=(AclEntry("user", account, "--x") per twin held))`, `Directory("/home/<login>/twin",
    same owner, mode and acl)`, then per twin held `Directory("/home/<login>/twin/<account>",
    login, account, "2770")`.
+
+A `Directory` with `mode=""` leaves the mode as found: `install -d` has no `-m`, no `chmod` is
+planned, and the mode is not checked (owner and group still are). The role uses it for
+`/home/<a>/.cgs` only (Molo1Takeover D7(b)); every other directory keeps its mode.
 
 Module constants of `twin_host.py`: `PUBLIC_MODE = "2770"`, `AREA_MODE = "0750"`,
 `PRIVATE_MODE = "0700"`, `HOME_MODE = "0710"`, `HOME_PLACE_MODE = "2770"`,
@@ -1080,7 +1088,9 @@ Any other key, any non-table top-level entry and an empty file are refused. A ho
 
 `secrets/hosts/<NAME>.toml`: the declaration of host `NAME`, one file per host, the
 `GATE.toml` of §8.13 and `gate/schema.py`. This section fixes only the **path**
-(`declaration_path`); what a declaration holds is HostTakeover's. A host without a
+(`declaration_path`); what a declaration holds is §8.13.4's. Molo1Takeover D1 (2026-12-16): the
+declarations of the hosts of PUBLIC twins live here, in the git-crypt secrets repository; a
+repository for private twins' declarations is not built (a later idea). A host without a
 declaration file is a valid inventory entry. The file may hold no address of another host.
 
 The admin's own `secrets/README.md` is the repository's one clear file, with `.gitattributes`.
@@ -1225,6 +1235,13 @@ sshKeyGen's genkey reads the same `secrets/hosts.toml` (§8.15.1) to write its o
 blocks. **adminSys writes no SSH `Host` block**, no `known_hosts` entry and no
 `~/.ssh/config`. A document writes `ssh $HTB1`, `scp file $MOLO1:` or `ssh htb1`, never the
 address.
+
+**Unlocking and reaching a host** (Molo1Takeover D6, 2026-12-16). The secrets repository is
+unlocked on the admin's machine by genkey (the pixi task `pixi run genkey`): `pixi run genkey crypt-add secrets` once, then
+`pixi run genkey crypt-unlock secrets` and `pixi run genkey crypt-lock`; `git-crypt unlock <keyfile>` is only the
+way back. `pixi run genkey create --server molo1 --hosts-file secrets/hosts.toml` writes the `Host molo1`
+block (address, port, login), then `ssh molo1`. `$MOLO1` stays the bare address; nothing in
+`src/adminsys/hosts.py` changes.
 
 #### 8.15.6 Files and promises
 
