@@ -313,8 +313,8 @@ genkey local-memory-clean-up [--explore | --dry-run] [--full] [--file PATH]... [
 |---|---|
 | `--explore` | prints what the machine has (below), changes nothing; with `--dry-run`: usage error (2) |
 | `--dry-run` | prints the plan, key files **with their path**, changes nothing |
-| `--full` | the whole clipboard history of every manager, the whole trash, and every shell history file emptied (bash, zsh, fish, python), instead of the secret-like entries, the key files in the trash and the secret lines |
-| `--file PATH` (repeatable) | a regular file to clean even if not recognised as key material; counts as a hidden key |
+| `--full` | the whole clipboard history of every manager, the whole trash, and every shell history file emptied (bash, zsh, fish, python), instead of the secret-like entries, the key files in the trash and the secret lines; never a trash entry holding another private key (with its `.trashinfo`) nor a manager history whose real path is outside the real home (1.3.1, owner D1 and D3 of LocalMemoryCleanUpCheck) |
+| `--file PATH` (repeatable) | a regular file to clean even if not recognised as key material, or another private key the walk keeps; counts as a hidden key |
 | `--repo DIR` (repeatable) | `GitCrypt.lock_all(DIR)`, as `genkey crypt-lock DIR`; DIR must exist (`no such folder`), be a folder, not a symbolic link, and its `realpath` under the real home, else `could-not`, detail `not a folder under your home`; nothing is walked or locked outside home |
 | `--os debian\|rhel` | the system family, `debian` by default, never guessed; it words the install hints only |
 | `--yes` | no confirmation question; ignored with `--explore` and `--dry-run`. It never skips the master password |
@@ -369,7 +369,8 @@ class CleanItem:
     detail: str = "" # the reason, a hint, a count; never a path of a key file, a key, a clipboard text
     key: bool = False   # a hidden key: counted by "hidden keys found"
     kind: str = ""      # for key items: "ssh private key" | "git-crypt key" | "sealed file"
-                        # | "store-named file" | "named file"
+                        # | "store-named file" | "named file" | "other private key" (named with --file);
+                        # a kept other private key has this kind and key=False (1.3.1)
 
 @dataclass
 class CleanReport:
@@ -389,7 +390,9 @@ empty. Labels: `clipboard selection`, `clipboard history`, `trash`, `key file`, 
 `unlocked repository`, `ssh-agent`, `shell history`, `wallet`. Status texts: `cleaned`, `not found`,
 `could not clean`, `kept`, `would clean`. **A `key` item shows its `kind` instead of its `target`,
 unless `show_paths`** (only `--dry-run` passes it): `key file: ssh private key: cleaned`, and with
-paths `key file: /home/u/safe/x.key: would clean (ssh private key, 411 bytes)`. A `history` item
+paths `key file: /home/u/safe/x.key: would clean (ssh private key, 411 bytes)`. An item with a `kind`
+and `key` false (a kept other private key) shows neither: `key file: kept: other private key: not
+touched (name it with --file to remove it)`; with paths `key file: ~/srv/server.key: kept: <detail>`. A `history` item
 carries its masked line in `detail` in the plan only; the run's items carry `1 line` or `emptied`. The
 block after the items is always:
 
@@ -489,8 +492,8 @@ The place functions, all returning items in plan order and changing nothing when
 |---|---|
 | `explore(os_family: str = "debian", *, seams=None) -> LocalEnv` | read-only; reads `environ`, the PATH, `proc_root`, `home`; runs only `ssh-add -l` |
 | `clipboard.clean(env, dry_run: bool, full: bool, *, seams=None) -> tuple[list[CleanItem], int]` | places 1 and 2; the int is the entries counted (histories' entries removed or that would be, plus each selection emptied, 1 each) |
-| `files.trash(env, dry_run: bool, full: bool, *, seams=None) -> list[CleanItem]` | place 3: one `key` item per key file in a trash (and its `.trashinfo`); with `full`, one item per trash (`detail` "<n> entries", "1 entry" for one) |
-| `files.out_of_place(env, extra: list[Path], dry_run: bool, *, seams=None) -> list[CleanItem]` | place 4, with `kept` items; `extra` are the `--file` paths; one item per file, twice-found files once |
+| `files.trash(env, dry_run: bool, full: bool, *, seams=None) -> list[CleanItem]` | place 3: one `key` item per key file in a trash (and its `.trashinfo`), one `kept` item per other private key; with `full`, one item per trash (`detail` "<n> entries", "1 entry" for one), the entries holding another private key left out |
+| `files.out_of_place(env, extra: list[Path], dry_run: bool, *, seams=None) -> list[CleanItem]` | place 4, with `kept` items (other private keys among them); `extra` are the `--file` paths; one item per file, twice-found files once (a `--file` path replaces the kept line of the same other key) |
 | `files.store_backups(dry_run: bool, *, seams=None) -> list[CleanItem]` | place 5; `key` false |
 | `history.find(env, *, seams=None) -> list[HistoryHit]` | the secret lines, read-only |
 | `history.remove(hits: list[HistoryHit], *, seams=None) -> list[CleanItem]` | removes those entries, atomic, mode kept; a hit whose line changed since `find` is `could-not` |
@@ -538,11 +541,23 @@ work tree (until `crypt-lock`, S10). A copy of any of them elsewhere is cleaned,
 bytes of a regular file of 1 MiB or less (the size limit does not apply to a *name* match: a level 3 or
 4 sealed file named `*.ukey` is found). **Recognisers**, a file is key material when:
 
-- its first bytes are `-----BEGIN ` and the first 256 bytes hold `PRIVATE KEY` (OpenSSH, RSA, EC, PGP): kind `ssh private key`;
+- its first bytes are `-----BEGIN OPENSSH PRIVATE KEY-----`: kind `ssh private key`;
+- its first bytes are `-----BEGIN RSA PRIVATE KEY-----`, `-----BEGIN EC PRIVATE KEY-----` or `-----BEGIN DSA PRIVATE KEY-----`, and its name starts with `id_` or a `<its name>.pub` sits beside it: kind `ssh private key`;
 - it starts with the 12 bytes `\x00GITCRYPTKEY`: `git-crypt key` (**not** `\x00GITCRYPT\x00`, which is an encrypted repository file and is never matched);
 - it starts with `CGSG`: `sealed file`;
 - its name ends `.ukey`, `.ukey.bak` or `.crypt.ukey`: `store-named file`;
 - it is named with `--file`: `named file`.
+
+**Other private keys** (1.3.1, owner D1 of LocalMemoryCleanUpCheck, after a real clean removed TLS
+test keys of Python installations). A file whose first bytes are `-----BEGIN ` and whose first 256
+bytes hold `PRIVATE KEY`, and that no recogniser above names (`BEGIN PRIVATE KEY`, `BEGIN ENCRYPTED
+PRIVATE KEY`, a PGP private key block, an RSA, EC or DSA key that does not look like ssh's), is kind
+`other private key` (`files.OTHER_KEY`): one item `kept`, detail `other private key: not touched (name
+it with --file to remove it)` (`files.OTHER_KEY_DETAIL`), `key` false, never counted in `hidden keys
+found` nor in the confirmation, never overwritten, in the walk and in the trash, with or without
+`--full`; in the trash the top-level entry holding it stays, with its `.trashinfo`. Named with
+`--file`, it is judged like any named file (proper place, wallet, link, tracked, plan identity) and,
+when cleaned, counts as a hidden key with kind `other private key`.
 
 **Tracked files.** A candidate that git tracks is never removed, with or without `--full` (it would
 delete repository content, e.g. `tests/fixtures/*.ukey`): it becomes an item `place` `key-file`, status
@@ -585,7 +600,10 @@ removed one by one (`copyq remove`, `gpaste-client delete`, `cliphist delete`); 
 history (`gpaste-client empty`, CopyQ, Klipper over D-Bus, `cliphist wipe`, `greenclip clear`). A
 manager that cannot remove one entry: `could-not`, detail `could not clean selectively: use --full`.
 One not running with a history file on disk: without `--full`, `could-not`, detail
-`on disk only, <N> entries: use --full`; with `--full` the file is removed. No manager found: one item
+`on disk only, <N> entries: use --full`; with `--full` the file is removed. A history file or folder
+whose real path (every link of its folders resolved) is outside the real home, through
+`XDG_DATA_HOME`, `XDG_CACHE_HOME` or a linked folder, is `kept`, detail `outside this home`, never
+removed, even with `--full` (1.3.1, owner D3). No manager found: one item
 `clipboard-history`, target `any manager`, `not-found`. A selection with no tool (X11: `xsel` or
 `xclip`; Wayland: `wl-copy`): `could-not`, detail the hint of `LocalEnv.hints`; a session `tty` or
 `ssh` with no display: `not-found`, detail `no clipboard in this session`. Selections: X11
@@ -641,7 +659,7 @@ something is. Each has a test or a documented check.
 | S8 | A flipped bit and a wrong password are refused; no private key appears in clear in the store; two stores of one user differ |
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
 | S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is) |
-| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git or one whose tracking it cannot tell; resolves a `--file` parent with `realpath` and works on that path; walks only the real home, `/tmp` and the runtime folder (the last two for the user's own files only) and never locks outside the real home; runs no program named by a repository's config (a `--repo` or `crypt-lock` repository whose local config has a filter other than git-crypt's own, `core.fsmonitor`, a hooks path, `core.sshCommand`, pager, editor, askPass, `diff.external`, a textconv, a credential helper, an alias or an include is skipped, `its git configuration runs a program (filter): not locked`, read with `git config --local --null --list` before any `git status` or lock); never overwrites a file with several names; prints every filesystem text through `safe_text`; never touches a proper place or the wallet's data; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
+| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git or one whose tracking it cannot tell; resolves a `--file` parent with `realpath` and works on that path; walks only the real home, `/tmp` and the runtime folder (the last two for the user's own files only) and never locks outside the real home; runs no program named by a repository's config (a `--repo` or `crypt-lock` repository whose local config has a filter other than git-crypt's own, `core.fsmonitor`, a hooks path, `core.sshCommand`, pager, editor, askPass, `diff.external`, a textconv, a credential helper, an alias or an include is skipped, `its git configuration runs a program (filter): not locked`, read with `git config --local --null --list` before any `git status` or lock); never overwrites a file with several names; prints every filesystem text through `safe_text`; never touches a proper place or the wallet's data; removes by default no private key but an ssh key (OpenSSH, or a PEM RSA, EC or DSA key named `id_*` or with a `.pub` beside it), a git-crypt key or a sealed-file copy, any other private key being kept, uncounted and pathless outside `--dry-run`, and removed only when named with `--file`; never removes a clipboard manager history outside the real home; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
