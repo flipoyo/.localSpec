@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S11 that every change must keep.
+atCGS, and the security rules S1 to S12 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -34,6 +34,8 @@ graph TD
     CLI --> CU["cleanup/<br/>local-memory-clean-up"] --> KG
     CU --> GC
     CLI --> HO["read_host<br/>hosts.py"] --> KG
+    CLI --> WA["wallet push / pull<br/>wallet.py"] --> KG
+    WA --> BW["bw (Bitwarden CLI)<br/>its own lock"]
     API["Python caller<br/>from sshKeyGen import KeyGen"] --> KG
     KG --> SSH["~/.ssh<br/>key files, ssh config"]
     KG --> AG["ssh-agent<br/>stdin, nothing on disk"]
@@ -59,6 +61,7 @@ except inside the frozen derivation strings of §5.
 | `src/sshKeyGen/gitcrypt.py` | `GitCrypt`, `GitCryptError`, `LockReport` | Runs `git-crypt`: bytes in, bytes out, knows nothing of the store. Imports `keygen`, never the reverse |
 | `src/sshKeyGen/hosts.py` | `HostEntry`, `read_host` | Reads the host inventory (§1.1). Imports `keygen` and `gitcrypt`, never the reverse |
 | `src/sshKeyGen/cleanup/` | The package of `genkey local-memory-clean-up` (§2.3): `report.py` (`CleanItem`, `CleanReport`, `LocalEnv`, `Seams`), `explore.py`, `clipboard.py` (places 1 and 2), `files.py` (places 3 to 5), `history.py` (place 8), `__init__.py` (`clean_up`, places 6 and 7) | Imports `keygen` and `gitcrypt`, never the reverse, so atCGS can still vendor `keygen.py` whole; asks no secret |
+| `src/sshKeyGen/wallet.py` | `WalletAdapter`, `BitwardenAdapter`, `WalletError`, `get_adapter`, `push_sealed`, `pull_sealed` (§2.4) | Runs the wallet's own command-line tool: bytes in, bytes out, no wallet secret. Imports `keygen`, never the reverse, so atCGS can still vendor `keygen.py` whole |
 | `src/sshKeyGen/cli.py` | The `genkey` parser | Collects arguments, reads secrets, prints. No logic: every action is a `KeyGen`, `GitCrypt` or `read_host` call |
 | `src/sshKeyGen/__main__.py` | `python -m sshKeyGen` | Calls `cli.main` |
 | `genkey.sh` | A shim for the old Bash script | Calls `genkey`; removed when the owner says so (KeyGenPackage D6) |
@@ -94,7 +97,7 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
 | **The files written** (and, for `local-memory-clean-up`, the two last lines of its output, which a script may read) | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
 
@@ -609,6 +612,125 @@ removed, even with `--full` (1.3.1, owner D3). No manager found: one item
 `ssh` with no display: `not-found`, detail `no clipboard in this session`. Selections: X11
 `CLIPBOARD`, `PRIMARY`, `SECONDARY`; Wayland `CLIPBOARD`, `PRIMARY`.
 
+### 2.4 The wallet connector (frozen 2026-12-18, ticket WalletConnector, WC1 to WC3)
+
+`genkey wallet push` and `genkey wallet pull` copy the sealed files to and from the user's
+password manager through that manager's own command-line tool. Owner's decisions, 2026-12-18:
+D1 Bitwarden (`bw`) only; D2 one wallet entry holding every sealed file as an attachment; D3 `push`
+runs only when asked, never after an addition; D4 `pull` may replace an existing file, after
+checking it opens, keeping the old one as `.bak`. Exit status as §2.1: 0 done, 1 a `KeyGenError`
+(message on stderr, no stack trace, nothing written), 2 a usage error (argparse).
+
+**WC1, the adapter, in `src/sshKeyGen/wallet.py`** (imports `keygen`, never the reverse; not in
+`keygen.py`'s `__all__`; the names below are added to `sshKeyGen.__all__` in `__init__.py`):
+
+```python
+WALLETS: tuple[str, ...] = ("bitwarden",)          # the values of --wallet; the first is the default
+ENTRY_NAME: str = "genkey sealed files"            # the one wallet entry (D2)
+
+class WalletError(KeyGenError): ...                # every refusal below
+
+class WalletAdapter(Protocol):                     # typing.Protocol, runtime_checkable
+    name: str
+    def available(self) -> bool: ...               # the tool is installed AND unlocked; never raises
+    def push(self, name: str, data: bytes) -> None: ...   # store `data` as the attachment `name` of ENTRY_NAME
+    def pull(self, name: str) -> bytes: ...         # the bytes of attachment `name`; WalletError if absent
+
+class BitwardenAdapter:                            # WalletAdapter for `bw`
+    name = "bitwarden"
+    def __init__(self, runner: Callable[..., Any] = subprocess.run, which: Callable[[str], str | None] = shutil.which,
+                 environ: Mapping[str, str] | None = None) -> None: ...
+
+def get_adapter(name: str) -> WalletAdapter: ...   # WalletError(f"unknown wallet {name}: use one of bitwarden") if not in WALLETS
+
+def push_sealed(kg: KeyGen, adapter: WalletAdapter, directory: Path | None = None) -> list[str]: ...
+def pull_sealed(kg: KeyGen, adapter: WalletAdapter, directory: Path | None = None) -> list[tuple[str, bool]]: ...
+```
+
+`runner`, `which` and `environ` are the test seams: every test runs a fake `bw` (a stub runner), never
+the real one, in a temporary `$HOME`. `name` of `push` and `pull` is a bare file name
+(`<uid>.ukey` or `<uid>.crypt.ukey`): one containing `/`, `\`, a NUL or `..` is refused with
+`WalletError("refusing the wallet name <repr>")` before anything runs.
+
+- `BitwardenAdapter.available()`: `which("bw")` is not `None` **and** `bw status` (parsed JSON) says
+  `"status": "unlocked"`. It reads the session from the environment `bw` itself reads (`BW_SESSION`,
+  already open); genkey never asks for it, never stores it, never prints it, never sets it, and
+  never puts it in an argument (S12). The adapter passes the inherited environment through unchanged.
+- `push(name, data)`: finds the entry named `ENTRY_NAME` (`bw list items --search`, then an exact name
+  match; several matches: `WalletError`, `several wallet entries are named <ENTRY_NAME>: keep one`); with none, creates it
+  (type secure note, a `notes` text holding only `sealed files of genkey, updated YYYY-MM-DD`; the
+  item JSON, sent to `bw create item` on its **stdin** through `bw encode`, holds no secret); deletes
+  an attachment of the same name (`bw delete attachment`); then `bw create attachment --file <tmp>
+  --itemid <id>`, `<tmp>` a 0600 file in a fresh 0700 directory made with `tempfile.mkdtemp`, removed
+  whatever happens (S12); finally refreshes the `notes` date.
+- `pull(name)`: `bw get attachment <name> --itemid <id> --output <tmp>` into the same kind of
+  temporary directory, reads the bytes, removes the directory whatever happens. An entry or an
+  attachment that is absent: `WalletError(f"the wallet holds no {name}")`.
+- A `bw` that exits non-zero: `WalletError(f"bw failed: {first line of its stderr, at most 200 characters, passed through safe_text}")`;
+  its stdout is never repeated, since it may hold item data.
+- `push_sealed(kg, adapter, directory)`: the files are `KeyGen.store_files(directory)` of kind `ukey`
+  or `crypt` (never `bak`, D2 of §2.1), the user's own and any other on the folder alike, sorted by
+  name; pushes each one's bytes under its file name; returns the names pushed, in order. None to
+  push: `WalletError("no sealed file to copy: " + the first-file hint of genkey where)`.
+- `pull_sealed(kg, adapter, directory)`: for `kg.universal_path().name` and `kg.crypt_path().name`
+  (the user's own, derived from the e-mail and master password in `kg`; no other file is fetched),
+  in that order: `adapter.pull(name)`; **checks the bytes first**: `kg.universal_open(data)` for the
+  UniversalKey, `kg._open(CRYPT_INFO, data, "crypt store")` for the crypt file (the same opening as
+  `list --file` and `crypt_names`; a wrong password or a flipped bit is refused, S8); then writes with `KeyGen._write_store(target, data)` (atomic, 0600, folder 0700, the
+  previous file kept as `<name>.bak`, S5); a target folder inside a git work tree is refused first
+  (`WalletError(f"refusing to write a sealed file inside a git work tree: {folder}")`). Returns
+  `(name, replaced)` pairs, `replaced` true when a file was there before (D4). The UniversalKey's
+  absence in the wallet is an error; the crypt file's absence is not (it is skipped, and not listed
+  in the result). `_write_store` and `_open` are the existing private helpers of `keygen.py`, used here
+  by name: neither is renamed or changed by this ticket, and no lane edits `keygen.py`.
+
+**WC2, the commands.** `wallet` is a subcommand with a required second word, added to `COMMANDS`:
+
+```
+genkey wallet push [--wallet NAME]
+genkey wallet pull [--wallet NAME] --email EMAIL [--password-fd N]
+```
+
+`--wallet NAME` is one of `WALLETS` (default `bitwarden`); another value, a missing `push`/`pull`,
+or `pull` without `--email` is a usage error (2). `--wallet` is **not** the entry's name.
+
+- **`wallet push`** asks no password and prints no secret. It builds the adapter, and **before
+  reading any file** refuses, exit 1, with these texts on stderr, in this order:
+  - tool absent: `bw (the Bitwarden command-line tool) was not found: install it, then run: bw login`
+  - tool present but locked or not logged in: `Bitwarden is locked: run bw unlock, then export the BW_SESSION line it prints, then run genkey wallet push again`
+  Then `push_sealed`. On success, to stdout, one line per file and a last line:
+  ```
+  pushed <name>
+  pushed <name>
+  wallet: bitwarden, entry "genkey sealed files", <n> file(s)
+  ```
+  No sealed file here: exit 1, `no sealed file to copy: nothing is pushed. Make the first with: genkey create --email EMAIL --universal`.
+  Where `genkey where` says `copy to your wallet`, push does the same job by itself; `where` is unchanged.
+- **`wallet pull`** reads the master password with `getpass` or `--password-fd` (S6; asked once, never in
+  an argument) with the same e-mail and password rules as `list --file`; the same two refusals for the
+  tool, with `pull` in the last sentence; then `pull_sealed`. Output, stdout, one line per file and a last line:
+  ```
+  pulled <name> (new)
+  pulled <name> (replaced; the old one is <name>.bak)
+  wallet: bitwarden, <n> file(s); check with: genkey list --email EMAIL --file
+  ```
+  Refusals, exit 1, **nothing written, nothing replaced** (each file is checked before its target is touched; a refusal on
+  the crypt file after the UniversalKey was written leaves that first file written, and says so):
+  - `<name> from the wallet does not open with this e-mail and master password: nothing replaced`
+  - `the wallet holds no <name>` (the UniversalKey), `refusing to write a sealed file inside a git work tree: <folder>`
+  A `pull` into an empty folder creates it 0700.
+- Both: the printed file names are `<uid>.ukey` and `<uid>.crypt.ukey` only; no path, no e-mail, no
+  password, no byte of a file, no wallet text other than the `bw failed:` line. Neither command
+  touches `~/.ssh`, the agent or the ssh config; neither is run by another command (D3: no
+  automatic push). Without `bw`, every other command behaves as in the previous release.
+
+**WC3, tests (L1, L2).** A fake `bw` (stub runner) holding entries in memory; push then pull into a
+fresh `$HOME` gives the same bytes and `list --file` opens them; the argument list of every call, the
+environment passed and every log line hold no password, session or file byte; the temporary
+folder is gone after a success and after a failure; a flipped bit in the pulled file replaces
+nothing; a second pull makes `<name>.bak`; a store folder inside a git work tree is refused; with `bw`
+absent every refusal text above is printed and exit is 1; `--wallet other` is exit 2.
+
 ## 3. The compatibility contract with atCGS
 
 A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
@@ -660,6 +782,7 @@ something is. Each has a test or a documented check.
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
 | S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is) |
 | S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git or one whose tracking it cannot tell; resolves a `--file` parent with `realpath` and works on that path; walks only the real home, `/tmp` and the runtime folder (the last two for the user's own files only) and never locks outside the real home; runs no program named by a repository's config (a `--repo` or `crypt-lock` repository whose local config has a filter other than git-crypt's own, `core.fsmonitor`, a hooks path, `core.sshCommand`, pager, editor, askPass, `diff.external`, a textconv, a credential helper, an alias or an include is skipped, `its git configuration runs a program (filter): not locked`, read with `git config --local --null --list` before any `git status` or lock); never overwrites a file with several names; prints every filesystem text through `safe_text`; never touches a proper place or the wallet's data; removes by default no private key but an ssh key (OpenSSH, or a PEM RSA, EC or DSA key named `id_*` or with a `.pub` beside it), a git-crypt key or a sealed-file copy, any other private key being kept, uncounted and pathless outside `--dry-run`, and removed only when named with `--file`; never removes a clipboard manager history outside the real home; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
+| S12 | `wallet push` and `wallet pull` (§2.4) send only the sealed files (`<uid>.ukey`, `<uid>.crypt.ukey`), never the master password, a passphrase, a key or a `.bak`; genkey holds no secret of the wallet: the `bw` session is the one the tool already has open (`BW_SESSION`, inherited unchanged, never asked, stored, printed, set or put in an argument, so S6 is kept: genkey itself puts no secret in an environment value); sealed bytes go to and from `bw` only through a 0600 file in a fresh 0700 `tempfile.mkdtemp` folder, removed whatever happens, never in an argument, a log line, an exception text or a file left behind; a pulled file is checked (opened with the e-mail and master password, as `list --file` does) **before** its target is touched, is written atomically 0600 in a 0700 folder, never inside a git work tree, and the file it replaces is kept as `.bak`; a wallet name is a bare file name; a `bw` error shows one line of its stderr through `safe_text`, never its stdout; nothing runs `wallet push` by itself |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
@@ -681,6 +804,8 @@ So the password holds if, and only if, it is random. S3 can enforce its length, 
 randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
 
 ## 5. What may never change
+
+- The wallet entry's name `genkey sealed files`, the attachment names (the sealed files' own names) and `wallet`'s two words `push` and `pull` once released: a wallet written by an older version must still pull (§2.4).
 
 - The UniversalKey's bytes: the HKDF info `atCGS/glyph/v1`, the magic `CGSG`, the version
   byte, the level sizes. They are inside every file; changing one makes every existing file
