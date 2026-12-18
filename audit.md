@@ -71,8 +71,10 @@ graph LR
 ## Open risks
 
 - **One `HT-BETA`, several writers.** The same branch of each member is checked out in its own OSp,
-  by DEV1 and here. A write from protoTw without `xos members pull` first, or left unpushed, makes a
-  divergence that someone has to merge by hand, and MetaDevSpace never merges.
+  by DEV1 and here. `xos members pull --rebase` absorbs what DEV1 pushed meanwhile, and
+  `members push` refuses a member origin is ahead of, so a divergence never blocks or forces a push.
+  A real conflict (the same lines changed on both sides) still stops that member and is settled by
+  hand. A commit left unpushed for long makes that more likely.
 - **Reach.** An agent in protoTw can see every OSp's planning. Only the orders of `CLAUDE.md` and
   the orchestrator's check (`MetaDevSpace.md` §2) keep a write from landing where no owner command
   named it.

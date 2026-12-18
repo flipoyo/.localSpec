@@ -82,8 +82,12 @@ The orchestrator's check becomes: **a diff outside MetaDevSpace's mounts and `.x
 member on any branch but `HT-BETA`, or another OSp's planning that no owner command named, is a
 blocking defect.**
 
-The same `HT-BETA` is checked out in each member's own OSp and by DEV1: `pixi run xos members pull`
-before writing a member, `members push` soon after committing.
+The same `HT-BETA` is checked out in each member's own OSp and by DEV1. A member is written in this
+order: `pixi run xos members pull` before writing; `members commit`; `members pull --rebase`, which
+replays the commits not yet pushed on top of what DEV1 pushed meanwhile; then `members push`, soon
+after. The push stays direct: no merge, no pull request (owner, 2026-12-18). `members push` refuses a
+member origin is ahead of. `pull --rebase` moves only commits never pushed. On a conflict it aborts
+and leaves the member as it was, and the owner settles it by hand: xos never resolves a conflict.
 
 ## 3. The owner command `merge request`
 
