@@ -14,7 +14,7 @@ agent that rewrites the text directly makes its work invisible and hard to
 review. Here an agent proposes, and the authors decide.
 
 **What you will find.** Six rules: R1 every change goes through the LaTeX
-package `changes`, R2 under the single author id `flipoyo`, R3 no agent name
+package `changes`, R2 under the id `flipoyo`, R3 no agent name
 anywhere, R4 worker and orchestrator, R5 the parts of DocSpec that bind here,
 R6 Overleaf, R7 the anonymous, encrypted memory.
 
@@ -60,31 +60,57 @@ prose is one of these macros of the package `changes`
 Everything outside the macros stays byte for byte as it was. No reflowing,
 re-indenting, re-wrapping, reordering, or "while I was there" fixes.
 
+**Put the space inside the macro.** Rejecting `word \added{x} next` leaves two
+spaces, so the check fails. Write `word\added[id=flipoyo]{ x} next`: the space
+belongs to the added text.
+
 **The check.** Take the edited file and reject only the markup the agent
 added (`\added{x}` gives nothing, `\deleted{x}` gives `x`, `\replaced{a}{b}`
-gives `b`, `\comment` and `\highlight` give their plain text). The result must
-be identical to the file at `HEAD`. A diff that fails this is a blocking
-defect.
+gives `b`, `\comment` gives nothing, since it only shows a note in the
+margin, and `\highlight{x}` gives `x`). The result must be identical to the
+file at `HEAD`. A diff that fails this is a blocking defect.
 
 **Limits of the package.** One macro never spans a paragraph break. Avoid
 markup inside math, `\cite` keys, `\label`/`\ref`, captions and section
 titles. There, replace the whole sentence or put a `\comment` beside it.
 
 **What the macros cannot carry** (the preamble, environments, labels,
-figure files, `.bib` entries, the document class) the agent does not change.
-It writes a `\comment[id=flipoyo]` that proposes the change, or the change is
+figure files, existing `.bib` entries, the document class) the agent does not
+change. It writes a `\comment[id=flipoyo]` that proposes the change, or the change is
 the object of a ticket the owner approved, which names the exception.
 
+**The `.bib`** (owner, 2026-12-18). When a `\cite` inside `\added` needs a
+reference that is not there, an agent may append a new entry at the end of
+`hydro_pathways_refs.bib`. It never changes or removes an existing entry. The
+checker accepts a `.bib` that is the file at `HEAD` followed by new text.
+
+**What was tested** (package `changes` v4.2.1, ticket `ChangesTracking`, the
+draft build and the `build-final` build):
+
+| Case | Result |
+|---|---|
+| `\deleted` or `\replaced` around `\citep`, inline math, `\ref` | compiles in both builds. Allowed. |
+| markup in `\section{}` or `\caption{}` | compiles, but the author id is printed in the heading and the caption. Avoid it, as said above. |
+| `\emph` | stays italic, because the package is loaded with `ulem={normalem}` |
+| the paper's own `\todo` and `\note` | `changes` loads `todonotes` by default, and its `\todo` clashes. The preamble sets `commentmarkup=margin`, which does not load it. |
+| `\comment` | shows as a numbered note in the margin, and as nothing in the final build |
+
+**The draft PDF ends with `\listofchanges`** (owner, 2026-12-18), a list of
+every change. The `build-final` PDF shows the accepted text only.
+
 **Accepting or rejecting a change is the authors' act alone.** An agent never
-removes markup, never sets the package's `final` option, and never runs
-`pyMergeChanges.py`.
+removes markup, never sets the package's `final` option in `main.tex`, and
+never runs `pyMergeChanges.py`. The authors accept by hand on Overleaf (owner,
+2026-12-18). The `build-final` task sets `final` for one build only and never
+writes `main.tex`.
 
-## R2. One author id: `flipoyo`
+## R2. One id for agent work: `flipoyo`
 
-The preamble defines one author for agent work:
-`\definechangesauthor[name={flipoyo}, color=...]{flipoyo}`. Every macro an
-agent writes carries `[id=flipoyo]`, and no other id. An agent never defines
-an author.
+The preamble defines three authors (owner, 2026-12-18):
+`flipoyo` (orange), for agent work, and `mtaki` (violet) and `dgoetz` (olive),
+for the co-authors' own edits on Overleaf. Every macro an agent writes carries
+`[id=flipoyo]`, and no other id. An agent never defines an author and never
+writes `[id=mtaki]` or `[id=dgoetz]`.
 
 ## R3. No agent name, anywhere
 
@@ -121,6 +147,12 @@ independent **orchestrator** (an Agent call), who checks the diff against R1
 to R3 and the build before anything is committed. The orchestrator proposes
 one commit message, with no attribution. Nobody commits or pushes the paper
 repository unless the owner asks.
+
+**The first gate** is `python3 -I .agent/.local/.dev/scripts/check_tracked_changes.py`.
+It checks R1 to R3 on the diff. The commit-msg hook installed by
+`install_hooks.py` refuses a message with a trailer or a name from the deny
+list. The deny list is `scripts/deny_words.txt` in `.dev`, so the paper
+repository never holds it.
 
 ## R5. What DocSpec binds here
 

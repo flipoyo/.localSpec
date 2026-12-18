@@ -36,9 +36,10 @@ graph LR
 - MUST leave everything outside the macros byte for byte as it was: rejecting the new markup gives back `HEAD`. (R1)
 - MUST keep the old text verbatim in `\deleted` and `\replaced`. (R1)
 - NEVER let a macro span a paragraph break. Avoid markup in math, `\cite`, `\label`/`\ref`, captions and titles. (R1)
-- NEVER change the preamble, environments, labels, figures, `.bib` or the class, except for a ticket that names the exception. Propose it with `\comment` instead. (R1)
+- NEVER change the preamble, environments, labels, figures, an existing `.bib` entry or the class, except for a ticket that names the exception. Propose it with `\comment` instead. MAY append a new `.bib` entry at the end. (R1)
+- MUST put a space that belongs to new text inside the macro, never beside it. (R1)
 - NEVER accept or reject a change: no markup removed, no `final` option, no `pyMergeChanges.py`. (R1)
-- MUST put `[id=flipoyo]` on every macro, and NEVER use another id or define an author. (R2)
+- MUST put `[id=flipoyo]` on every macro, and NEVER use another id (`mtaki` and `dgoetz` are the co-authors') or define an author. (R2)
 - MUST follow DOCSTYLE in every Markdown file under `.agent/.local/`, and DocSpecs *Style Conventions* in the paper. Build with `pdflatex`, no shell escape. (R5)
 - MUST pull before working. NEVER rewrite or force-push `main`. NEVER drop an Overleaf edit to resolve a conflict. (R6)
 
@@ -55,7 +56,7 @@ graph LR
 
 ## Work and tickets
 
-- MUST run `implement` as a worker plus an independent orchestrator, which checks R1 to R3 and the build. (R4, [CLAUDE.md](../.claude/CLAUDE.md))
+- MUST run `implement` as a worker plus an independent orchestrator, which runs `check_tracked_changes.py` first, then checks R1 to R3 and the build. (R4, [CLAUDE.md](../.claude/CLAUDE.md))
 - NEVER commit or push the paper repository unless the owner asks. (R4)
 - MUST name an open ticket `<branch>_<priority>-<rank>_<Name>_DevPlanTicket.md`, with a `*Branch:*` line that agrees with it. ([TICKETLIFECYCLE](../../.distant/ticket/TICKETLIFECYCLE.md) §2, §3)
 - MUST file a request made in conversation as a short ticket, in the owner's words. (TICKETLIFECYCLE §6)
