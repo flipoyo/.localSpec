@@ -1,92 +1,78 @@
-# Architecture and Consistency Audit
+# Audit — MetaDevSpace's findings, gaps and open risks
 
 *Created: 2026-05-14*
 
-This file tracks audit findings for the `.cgs` format, CLI authoring,
-provider identity, and runtime boundary: intentional legacy references that
-are not bugs, the acceptance checks that back this project's format/provider
-guarantees, and open decisions or risks as they arise. The static
-architecture reference this file used to carry (the Ring model, module
-responsibility table, format ownership, and provider contract) moved to
-`AdditionalSpecs.md`'s "Architectural Overview" section — see
-that file, or `docs/DevGuide/architecture.md`, for how the system is built.
-Historical regrouping plans are kept under `.agent/.local/.dev/DevTickets/archive/`, and are
-explicitly marked as archives.
+## Abstract — read this first
 
-## Intentional legacy references
+**What this is.** What is known to be missing, weak or deliberately different in MetaDevSpace
+(repository protoTw), so that no agent mistakes a gap for a rule or a rule for a gap. It states no
+rule: the rules are in `MetaDevSpace.md`, `MetaDevSpace-dev.md` and `CLAUDE.md`. This file was seeded
+from ComplexGitSync (2026-12-18), and its ComplexGitSync findings stay on that project's own
+planning branch.
 
-- `examples/normalized_template.cgs` is a developer-facing canonical expansion,
-  paired with the minimal `examples/template.cgs`.
-- Explicit/verbose `.cgs` data in tests verifies advanced overrides and backward
-  compatibility; it is not the recommended authoring style.
-- Files explicitly marked as historical under `.agent/.local/.dev/DevTickets/`, and the archived
-  `.agent/.local/.dev/DevTickets/archive/20260519_CorPlan.md` diagram, may retain old terminology
-  to document migrations.
-- `.gts`, `.lgr`, synchronization, freeze, and kernel semantics remain outside
-  this format/provider audit and were not redesigned.
+**Who it is for.** The orchestrator quoting a change, and the owner choosing what to fix next.
 
-## Acceptance checks
+```mermaid
+graph LR
+    G["Gaps<br/>no suite, no spec-tree check"] --> T["a ticket, when the owner says"]
+    D["Deliberate departures<br/>lanes, messages per OSp"] --> K["kept, with their reason"]
+    R["Open risks<br/>shared HT-BETA, git add -A"] --> W["watched at each change"]
 
-Repository tests cover repository-ID parsing, canonical normalization, invalid
-provider and identifier rejection, Codeberg equivalence between file and CLI
-authoring, SSH/HTTPS remote generation for all providers, explicit custom URLs,
-offline `create-cgs`, minimal serialization, and semantic tree round trips.
-The authoritative execution results are reported with the Phase 6 change set.
+    classDef here fill:#1565C0,color:#fff,stroke:#111,stroke-width:2px;
+    class G here;
+```
 
-## Open decisions / risks
+---
 
-- `ledger_entry.py`/`integrity.py`/`ledger_store.py` implement the
-  hash-chained ledger's mechanics, but `SyncLedger`'s actual write path
-  (backing `cgitsync verify`) is not yet wired to them — tracked here until
-  that wiring lands, rather than left implicit in the module table it used
-  to live next to.
-- **Tree-wide branch propagation defeats per-repository branch pinning.**
-  `operations.restart_tree` (behind `pull`/`pull-force`) reads the root
-  repository's current branch and propagates it to every repository in the
-  tree before pulling. The AgenticMounts layout pins `.localSpec` and
-  `.claude` to a branch named after the project (`default_branch` per
-  repository entry, honoured correctly by `initialise`/`bootstrap`), so a
-  `pull` on such a tree would move those two mounts off their pinned branch
-  onto the root's. Not yet decided: whether `restart_tree` should respect a
-  repository's declared `default_branch` instead of the global one, or
-  whether the global-branch model is the intended contract and the pinning
-  is what should give. Surfaced while implementing
-  `.agent/.local/.dev/DevTickets/archive/20260905_agenticMountStep2-DevPlanTicket.md`, and
-  **confirmed by an incident on 2026-09-05**: a `cgitsync checkout` run to
-  review a branch created that branch in all six mounts, four of them shared
-  with other projects, and the following `pull` failed outright. Nothing was
-  pushed and the repair was one `git branch -d` per mount. Now tracked as its
-  own priority ticket, `.agent/.local/.dev/DevTickets/archive/20260906_BranchPinning_DevPlanTicket.md`.
-- **An attached tree root never records its resolved branch.** When
-  `initialise` attaches the existing checkout as the root rather than cloning
-  it, nothing sets `resolved_ref_name`, so any code falling back through
-  `resolved_ref_name or target_ref_name` reaches the branch the `.cgs`
-  *declares* rather than the one actually resolved. The two differ whenever a
-  clone fell back — the runtime log records exactly that for `docs`:
-  `target_ref_name: autoTest, resolved_ref_name: main`. This was defect B in
-  `.agent/.local/.dev/DevTickets/archive/20260906_DetachedHeadPreflight_DevPlanTicket.md`; the ticket fixed the
-  symptom (the preflight no longer guesses a branch for a detached HEAD) and
-  deferred this cause by decision D3. Not yet decided: whether attaching a
-  root should record its checked-out branch, or whether the fallback chain
-  should prefer `fallback_branch` over the declared name.
-- **A private/local repository's branch is computed two different ways,
-  and only the privacy-blind one runs before the first clone.**
-  `resolve_declared_ref` (`tree/registry.py`'s GT-LOAD, `tree/discovery.py`'s
-  GT-DISCOVER) has no `private`/`writable` parameter and cannot apply
-  `private_local_branch`; `resolve_propagated_ref`
-  (`tree/git_tree_branch.py`, every branch move after the tree exists) does.
-  The two agree only if a `.cgs` author hand-types
-  `private_local_branch(project_name, project_branch)` into the entry's
-  `default_branch` field — which goes stale silently (`examples/molonari.cgs`
-  still carries `"lMOLO"`, `molonari-light.cgs`'s project name, instead of
-  `"MOLONARI"`) and has to name a branch that exists on the remote before
-  the very first `initialise`, when a private/local branch is meant to be
-  created lazily. Reproduced against this tree's own remote: `cgitsync
-  initialise examples/molonari-light.cgs` fails with `No cloneable branch
-  found for ComplexGitSync: expected one of ['lMOLO', 'lMOLO']` — the
-  duplicate is the declared/fallback pair collapsing onto one hand-typed
-  string. Tracked as
-  [InstallFrontier](../.dev/DevTickets/archive/20260930_InstallFrontier_DevPlanTicket.md) (merged from PrivateLocalBranchAtClone).
-- No other open finding is outstanding as of this rewrite. This section is
-  a live log, not a fixed list — add a bullet here as soon as a real
-  decision or risk surfaces, and remove it once resolved.
+## Gaps (2026-12-18)
+
+- **No test suite for MetaDevSpace's scripts.** `xos.py`, `agentic.py` and `bump_version.py` are
+  checked by their compile and dry runs only (`MetaDevSpace-dev.md`, step 1). `xos transfer` was
+  tried once on a scratch clone of `.dev`. A suite in `.dev/tests/`, with a root pixi task, would
+  close it.
+- **No spec-tree or ticket check of its own.** The `check-spectree` and `check-tickets` tasks exist
+  only in the member ComplexGitSync, and its `scripts/spec_tree.py` checks that member, not this
+  tree. Here, only the owner commands are checked, by `pixi run agentic --check`. Digest citations,
+  manifest rows and ticket names are checked by hand. The archived-ticket gate holds through
+  `cgitsync commit --private`.
+- **A member's commit message is checked by nobody.** `cgitsync commit` checks MetaDevSpace's
+  messages, but `xos members commit` passes any message to git.
+- **`xos members commit` stages with `git add -A`.** It has no integrity guard of its own:
+  `tree_integrity.py --repo <member>` must run before it (`MetaDevSpace-dev.md`, step 8).
+- **`dependencies/HTAS` has no target.** `scripts/xos.toml` maps no folder `HTAS` until the owner
+  says which OSp it is (plan Molo1FirstDemo, lane LM).
+
+## Facts an agent trips on
+
+- A member's root `CLAUDE.md` and `AGENT.md` are links into its own `.agent/.local/.claude`, which is
+  not cloned in protoTw: they dangle. Read them with `pixi run xos open <OSp> --repo .claude`.
+- A member's `bump-version` task runs a script of its own `.dev`, which is not mounted here. It cannot
+  run from protoTw, and by rule it does not (`MetaDevSpace.md` §5).
+- `cgitsync status` warns at every run that the project is `MetaDevSpace` but its root repository is
+  `protoTw`. That is intended: the project's name gives the branches and tags (`Versioning.md` §5).
+- cawaqsviz and ht-synthcase-1 have no `HT-BETA`. They sit on their own line, are never written, and
+  their tickets are hosted in `.dev`'s `DevTickets/hosted/`.
+- `xos transfer` reads the ticket from `origin/<sending branch>`, so a dependency ticket must be
+  pushed before it can be transferred.
+
+## Deliberate departures from the shared patterns
+
+- **Lanes without isolation** (owner, 2026-12-18). This departs from AgentConduct §4.3. The Agent
+  tool's worktree copies only the light root, never a member. Lanes therefore work in the main tree,
+  on disjoint files. The risk: a worker sees another lane's half-done edit in a file it reads but
+  does not own. The orchestrator quotes each lane on its own files only.
+- **One commit message per Operating Space touched** (2026-12-18). This departs from AgentConduct §1
+  step 4, as `merge request` §3 step 4 already does: a member's history carries its own project's
+  name and version, never `MetaDevSpace-`.
+- **A member's version is owed, not bumped** (owner, 2026-12-18; `MetaDevSpace.md` §5). The
+  orchestrator names the level, and the member's own OSp makes the bump, the CHANGELOG entry and the
+  tag.
+
+## Open risks
+
+- **One `HT-BETA`, several writers.** The same branch of each member is checked out in its own OSp,
+  by DEV1 and here. A write from protoTw without `xos members pull` first, or left unpushed, makes a
+  divergence that someone has to merge by hand, and MetaDevSpace never merges.
+- **Reach.** An agent in protoTw can see every OSp's planning. Only the orders of `CLAUDE.md` and
+  the orchestrator's check (`MetaDevSpace.md` §2) keep a write from landing where no owner command
+  named it.
