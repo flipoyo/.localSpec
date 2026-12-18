@@ -66,8 +66,8 @@ belongs to the added text.
 
 **The check.** Take the edited file and reject only the markup the agent
 added (`\added{x}` gives nothing, `\deleted{x}` gives `x`, `\replaced{a}{b}`
-gives `b`, `\comment` gives nothing, since it only shows a note in the
-margin, and `\highlight{x}` gives `x`). The result must be identical to the
+gives `b`, `\comment` gives nothing, since it only shows a note in a
+footnote, and `\highlight{x}` gives `x`). The result must be identical to the
 file at `HEAD`. A diff that fails this is a blocking defect.
 
 **Limits of the package.** One macro never spans a paragraph break. Avoid
@@ -92,8 +92,9 @@ draft build and the `build-final` build):
 | `\deleted` or `\replaced` around `\citep`, inline math, `\ref` | compiles in both builds. Allowed. |
 | markup in `\section{}` or `\caption{}` | compiles, but the author id is printed in the heading and the caption. Avoid it, as said above. |
 | `\emph` | stays italic, because the package is loaded with `ulem={normalem}` |
-| the paper's own `\todo` and `\note` | `changes` loads `todonotes` by default, and its `\todo` clashes. The preamble sets `commentmarkup=margin`, which does not load it. |
-| `\comment` | shows as a numbered note in the margin, and as nothing in the final build |
+| the paper's own `\todo` and `\note` | `changes` loads `todonotes` by default, and its `\todo` clashes. The preamble sets `commentmarkup=footnote`, which does not load it. |
+| `\highlight` | the default is a colour box that cannot break across lines, so a long passage runs off the page. The preamble sets `highlightmarkup=uwave`, a wavy underline in the author colour that breaks. |
+| `\comment` | shows as a footnote, and as nothing in the final build. Margin notes were tried first: with 2.5 cm margins they are one word wide and are moved off the page, so a long comment needs a footnote. |
 
 **The draft PDF ends with `\listofchanges`** (owner, 2026-12-18), a list of
 every change. The `build-final` PDF shows the accepted text only.
