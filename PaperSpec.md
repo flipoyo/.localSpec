@@ -93,7 +93,9 @@ draft build and the `build-final` build):
 | markup in `\section{}` or `\caption{}` | compiles, but the author id is printed in the heading and the caption. Avoid it, as said above. |
 | `\emph` | stays italic, because the package is loaded with `ulem={normalem}` |
 | the paper's own `\todo` and `\note` | `changes` loads `todonotes` by default, and its `\todo` clashes. The preamble sets `commentmarkup=footnote`, which does not load it. |
-| `\highlight` | the default is a colour box that cannot break across lines, so a long passage runs off the page. The preamble sets `highlightmarkup=uwave`, a wavy underline in the author colour that breaks. |
+| deleted text | `markup=bfit` shows it in italics. The owner asked for red strike-through (2026-12-18): one preamble line, `\setdeletedmarkup`, strikes it in red with `\sout`. Inside deleted text, `\citep`, `\citet` and `\citealp` are boxed, because `\sout` cannot strike a citation otherwise. Added text stays bold, in the author colour. |
+| `\highlight` | the default is a colour box that cannot break across lines, so a long passage runs off the page. The owner asked for yellow (2026-12-18): one preamble line loads `soul` and sets `\hl` in yellow, which breaks across lines. `highlightmarkup=uwave` stays in the package options, because it makes the package load `ulem`, which the red strike-through needs. |
+| author label | the package prints the id by default. `authormarkuptext=name` prints the names (NF, MT, DG); the ids stay `flipoyo`, `mtaki`, `dgoetz`. The list of changes still prints the id: the package hard-codes it there. |
 | `\comment` | shows as a footnote, and as nothing in the final build. Margin notes were tried first: with 2.5 cm margins they are one word wide and are moved off the page, so a long comment needs a footnote. |
 
 **The draft PDF ends with `\listofchanges`** (owner, 2026-12-18), a list of
