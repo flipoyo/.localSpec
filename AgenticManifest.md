@@ -109,7 +109,7 @@ exist is a failure.
 *What the owner types, and what `pixi run agentic --help` prints* (SpecTree §8). A command listed here has its orders in
 a `## When the owner says` section of [CLAUDE.md](../.claude/CLAUDE.md), and the reverse: `pixi run check-spectree`
 fails when the two lists differ, or when a command that SpecTree §8 requires is missing. The first five are required;
-the last is this project's own.
+the last two are this project's own (`merge request`: MetaDevSpace, `.localSpec/MetaDevSpace.md` §3).
 
 | command | does | defined in |
 |---|---|---|
@@ -119,3 +119,4 @@ the last is this project's own.
 | `write DevPlanTicket <object>` | writes a plan cut into lanes for parallel workers, and archives the object it came from | TICKETLIFECYCLE §9.1 |
 | `plan <goal>` | writes the roadmap of a goal for people holding ORX and DEV1, DEV2, … | TICKETLIFECYCLE §9.2 |
 | `implement "CORR: @agent-dev"` | resolves every correction the owner left in a file, as written | CLAUDE.md |
+| `merge request <FROM> <TO> <NAME> following roadmap <GOAL>` | Transfers one dependency ticket from OSp FROM to OSp TO (`pixi run xos transfer`), then, where TO's line owner agreed, writes its DevPlanTicket in TO following roadmap GOAL and updates GOAL's row; commits nothing | .localSpec/MetaDevSpace.md §3 |
