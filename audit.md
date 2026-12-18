@@ -39,8 +39,6 @@ graph LR
   messages, but `xos members commit` passes any message to git.
 - **`xos members commit` stages with `git add -A`.** It has no integrity guard of its own:
   `tree_integrity.py --repo <member>` must run before it (`MetaDevSpace-dev.md`, step 8).
-- **`dependencies/HTAS` has no target.** `scripts/xos.toml` maps no folder `HTAS` until the owner
-  says which OSp it is (plan Molo1FirstDemo, lane LM).
 
 ## Facts an agent trips on
 

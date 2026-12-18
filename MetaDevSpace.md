@@ -60,12 +60,13 @@ graph LR
 |---|---|---|---|
 | adminSys, sshKeyGen, atCGS (project `cgs`), ComplexGitSync | `adminSys_HT-BETA`, `sshKeyGen_HT-BETA`, `cgs_HT-BETA`, `ComplexGitSync_HT-BETA` | the owner | yes (the owner) |
 | HydrologicalTwinAlphaSeries, HydrologicalTwinBetaSeries | `HydrologicalTwinAlphaSeries_HT-BETA`, `HydrologicalTwinBetaSeries_HT-BETA` | DEV1 | **asked of DEV1** |
-| cawaqsviz, ht-synthcase-1 (no `HT-BETA` yet, never written) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/<member>/` | DEV1 | **asked of DEV1** |
+| ht-synthcase-1 (no `HT-BETA` yet, never written) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/ht-synthcase-1/` | DEV1 | **yes (DEV1, 2026-12-18)** |
+| cawaqsviz (no `HT-BETA` yet, never written) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/cawaqsviz/` | DEV1 | **asked of DEV1** |
 | cawaqs (not a member: not mounted) | `cawaqs_HT-BETA` | the owner | yes; its code is reached from its own OSp |
 
 The receiving OSp of a `dependencies/<folder>` is read from `scripts/xos.toml`, never guessed from the
-folder's name (AgentConduct §4.4 step 2): atCGS's project is `cgs`; a folder `HTAS` is refused until
-the owner says which OSp it is.
+folder's name (AgentConduct §4.4 step 2): atCGS's project is `cgs`; a folder `HTAS` is
+HydrologicalTwinAlphaSeries (owner, 2026-12-18).
 
 ## 2. Inside: what an agent may write
 
