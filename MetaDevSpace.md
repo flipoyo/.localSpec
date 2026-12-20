@@ -62,7 +62,7 @@ graph LR
 | HydrologicalTwinAlphaSeries, HydrologicalTwinBetaSeries | `HydrologicalTwinAlphaSeries_HT-BETA`, `HydrologicalTwinBetaSeries_HT-BETA` | DEV1 | **asked of DEV1** |
 | ht-synthcase-1 (no `HT-BETA` yet, never written) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/ht-synthcase-1/` | DEV1 | **yes (DEV1, 2026-12-18)** |
 | cawaqsviz (no `HT-BETA` yet, never written) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/cawaqsviz/` | DEV1 | **asked of DEV1** |
-| cawaqs (not a member: not mounted) | `cawaqs_HT-BETA` | the owner | yes; its code is reached from its own OSp |
+| cawaqs (`gitlab:cawaqs/cawaqs`, mounted 2026-12-20 on its own `HT-BETA`) | `cawaqs_HT-BETA` | the owner | yes (the owner) |
 
 The receiving OSp of a `dependencies/<folder>` is read from `scripts/xos.toml`, never guessed from the
 folder's name (AgentConduct §4.4 step 2): atCGS's project is `cgs`; a folder `HTAS` is
@@ -89,6 +89,130 @@ replays the commits not yet pushed on top of what DEV1 pushed meanwhile; then `m
 after. The push stays direct: no merge, no pull request (owner, 2026-12-18). `members push` refuses a
 member origin is ahead of. `pull --rebase` moves only commits never pushed. On a conflict it aborts
 and leaves the member as it was, and the owner settles it by hand: xos never resolves a conflict.
+
+## 2.1 Committing from the tree
+
+*Frozen 2026-12-20 for the plan `HT-BETA_1-1_XosCommit` (owner decisions D1 to D4). `xos.py`, its tests
+and the docs follow this section; where they differ, this section wins.*
+
+`pixi run xos commit <OSp> -m MSG [--push] [--dry-run]` commits everything one Operating Space holds in
+the tree, with one message, and refuses before writing when a check fails. One space per call: an
+agent repeats the call once per space it touched (AgentConduct §4.4 step 8 is unchanged). `--push` is
+the owner's word: an agent never passes it.
+
+### 2.1.1 What `<OSp>` means
+
+Each repository comes from `xos.toml` and `.config/protoTw.cgs`, never from a folder name.
+
+| `<OSp>` | Repositories committed | Branch expected | How |
+|---|---|---|---|
+| `MetaDevSpace` (also `protoTw`) | the root, `.agent/.local/{.dev,.localSpec,.claude}`, `.omniscience` | `cgitsync`'s own: `xos` makes no branch check here | `cgitsync commit -m MSG --all`: its pair gate, message policy and branch check still apply |
+| a `[spaces]` key that is also a member (`adminSys`, `sshKeyGen`, `atCGS`, `ComplexGitSync`, `cawaqs`, `HydrologicalTwinAlphaSeries`, `HydrologicalTwinBetaSeries`); an alias such as `HTAS` resolves to its canonical key | the member, and each dirty `.xos/<repo>/<OSp>/` worktree of that space | `HT-BETA` for the member, `<project>_HT-BETA` for a worktree | `git add -A`, then `git commit -m MSG` |
+| a `[spaces]` key with no member (none today; `cawaqs` was one until 2026-12-20) | none | none | refused (D2): it must first be mounted as a member |
+| a `[hosted]` member (`cawaqsviz`, `ht-synthcase-1`) | none | none | refused: its tickets are MetaDevSpace's `.dev`; use `MetaDevSpace`. The member is never written |
+| anything else | none | none | refused as unknown |
+
+### 2.1.2 The checks, in order
+
+All checks run for every repository before any commit. The first failing check stops the command: no
+repository is written, even one that passed. A clean repository is not checked beyond 1 and 2.
+
+1. **Space.** `<OSp>` is known and committable (the table above). For `MetaDevSpace`, no member is dirty:
+   `cgitsync commit --all` would sweep a dirty member into this message, which is that member's own
+   commit. The refusal is `refused: <member>: space: dirty, and cgitsync commit --all would sweep it into
+   this message: run xos commit <member> first`, and it is checked first.
+2. **Branch.** Each repository is on its expected branch.
+3. **No operation in progress.** No rebase and no merge is under way in any of them.
+4. **Message.** It holds no `'`, `"`, backtick or `$`; has at most three lines; and starts with
+   `<project>-<version> ` (a single space after the version), where `<project>` is the `[spaces]`
+   project name (`cgs` for atCGS, `MetaDevSpace` for MetaDevSpace) and `<version>` is the version of
+   the member's `pixi.toml` (`[workspace]`, else `[project]`), or of the root `pixi.toml` for
+   MetaDevSpace. A member with no readable version is refused.
+5. **Tree integrity.** `tree_integrity.py --repo <repository>` exits 0 in each dirty repository about
+   to be committed.
+
+A usage error (no `-m`, no `<OSp>`, an unknown flag) is exit 2, before any check.
+
+### 2.1.3 Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | every repository was committed or skipped clean (and pushed, with `--push`); with `--dry-run`, every check passed |
+| 1 | a check refused, a push or rebase stopped on a repository, or (for `xos status`) something is not committed and pushed |
+| 2 | usage error (argparse) |
+
+### 2.1.4 Output, which a test may match
+
+Every line is printed to stdout, except the refusal lines, which go to stderr. `<label>` is the
+repository's path relative to the root, `.` for the root itself, for example `.`, `adminSys`,
+`.agent/.local/.dev`, `.xos/.dev/adminSys` (a worktree is `.xos/<repo>/<OSp>`, `<repo>` being `.dev`, `.localSpec` or `.claude`). `<hash>` is the short hash. `<n>` is a decimal.
+
+| Event | Exact line |
+|---|---|
+| a repository committed | `<label>: committed <hash> on <branch>` |
+| a clean repository | `<label>: clean, skipped` |
+| a refusal, one line per cause, and nothing else is written | `refused: <label>: <reason>` for a repository, or `refused: <reason>` for the space or the message |
+| `--dry-run`, a repository that would be committed | `would commit <label> on <branch>: <n> changed file(s)` |
+| `--dry-run`, last line | `dry run: nothing written` |
+| nothing to commit in the space | `nothing to commit in <OSp>` (exit 0) |
+| `--push`, a repository pushed | `<label>: pushed <n> commit(s) to <branch>` |
+| `--push`, nothing to push | `<label>: nothing to push` |
+| `--push`, a rebase conflict | `<label>: conflict with origin. Rebase aborted, <label> is as it was: settle it by hand`, then a line indented by two spaces: `in conflict: <files>` (or git's last error line when no file is named) |
+
+The `<reason>` of a refusal starts with its check's key, so a test matches the key and not the prose:
+`space:`, `branch:`, `in progress:`, `message:`, `integrity:`.
+
+**`--push`.** After every repository is committed.
+- Members and worktrees: `pull --rebase` (the rule of §2: only commits never pushed move), then push
+  to the same branch. On a conflict, that repository is left as it was, named by the last line of the
+  table, and the others still go; the exit code is 1.
+- MetaDevSpace: `cgitsync push --all`; its own output follows and the exit code is its own.
+- `--push` with `--dry-run` pushes nothing.
+
+**`--dry-run`.** Runs checks 1 to 5, prints one `would commit` or `clean, skipped` line per
+repository and `dry run: nothing written`, and writes nothing, not even a fetch.
+
+### 2.1.5 `xos status`, extended (D1)
+
+`xos status` keeps its worktree lines and then prints one block per Operating Space, MetaDevSpace
+first, then the `[spaces]` keys in `xos.toml` order, each canonical key once. A space with no
+repository in the tree is not printed. A block is:
+
+```
+<OSp>
+  <label>  <branch>  <n> changed file(s), <n> to push, <n> to pull
+```
+
+with one indented line per repository (two spaces, then the label padded to 40 columns, the branch
+padded to 40, then the counts, with the words exactly as shown). `to push` and `to pull` come after
+a `git fetch` of each repository's own branch against `origin`; a repository with no upstream counts
+0 and 0. Its last line is exactly one of:
+
+```
+everything committed and pushed: yes
+everything committed and pushed: no (<OSp>, <OSp>)
+```
+
+The parentheses name every space with a changed file, a commit to push or a commit to pull, in the
+order of the blocks. The memory (`.cgitsync/.memory`) is not in a block: it stays `cgitsync`'s own. Exit 0 on `yes`, exit 1 on `no`. `xos members status` is unchanged.
+
+### 2.1.6 `xos transfer --apply --commit` (D3)
+
+- Without `--commit`, `--apply` stages as today and prints complete commands: the version is filled
+  in, and no `<x.y.z>` placeholder remains.
+- With `--commit`, the message is `--message MSG` (checked as 2.1.2 check 4, its `<project>` being the
+  receiver's), and it commits only the transfer's own paths, `git commit -m MSG -- <paths>`, in both
+  worktrees, whatever else is staged there. When the receiver has no member to read a version from
+  (a space with no member), the printed commands (without `--commit`) carry `<message>` and a note says to write the
+  one message by hand: no version is invented. Each commit prints `<label>: committed <hash> on <branch>`.
+  The same one message is used on both sides (AgentConduct §4.4 step 5).
+- With `--commit --push`, each worktree is then pulled with `--rebase` and pushed as in 2.1.4.
+- A failed check writes nothing, as above. Without `--apply`, `--commit` is a usage error (exit 2).
+
+### 2.1.7 `xos members commit` (D4)
+
+It stays for one minor version, unchanged, and prints first on stderr: `xos members commit is
+replaced by xos commit <OSp>; it will be removed in the next minor version`. It is then removed.
 
 ## 3. The owner command `merge request`
 

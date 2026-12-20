@@ -26,19 +26,20 @@ graph LR
 
 ## Gaps (2026-12-18)
 
-- **No test suite for MetaDevSpace's scripts.** `xos.py`, `agentic.py` and `bump_version.py` are
-  checked by their compile and dry runs only (`MetaDevSpace-dev.md`, step 1). `xos transfer` was
-  tried once on a scratch clone of `.dev`. A suite in `.dev/tests/`, with a root pixi task, would
-  close it.
+- **No test suite for `agentic.py` and `bump_version.py`.** They are checked by their compile and dry
+  runs only (`MetaDevSpace-dev.md`, step 1). `xos.py` now has one, `.dev/tests/test_xos_commit.py`
+  (`pixi run test-xos`), which covers `xos commit`, `xos status` and `xos transfer --commit` on
+  scratch repositories; the rest of `xos` (`open`, `close`, `roadmap`, `members`) is still tried by
+  hand.
 - **No spec-tree or ticket check of its own.** The `check-spectree` and `check-tickets` tasks exist
   only in the member ComplexGitSync, and its `scripts/spec_tree.py` checks that member, not this
   tree. Here, only the owner commands are checked, by `pixi run agentic --check`. Digest citations,
   manifest rows and ticket names are checked by hand. The archived-ticket gate holds through
   `cgitsync commit --private`.
-- **A member's commit message is checked by nobody.** `cgitsync commit` checks MetaDevSpace's
-  messages, but `xos members commit` passes any message to git.
-- **`xos members commit` stages with `git add -A`.** It has no integrity guard of its own:
-  `tree_integrity.py --repo <member>` must run before it (`MetaDevSpace-dev.md`, step 8).
+- **Closed 2026-12-20: a member's commit message and its integrity guard.** `xos commit <member>`
+  checks the message (name, version, no quote character) and runs `tree_integrity.py` in each
+  dirty repository before it stages (`MetaDevSpace.md` §2.1.2). `xos members commit` still passes
+  any message to git until it is removed, one minor version after `xos commit`.
 
 ## Facts an agent trips on
 

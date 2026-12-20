@@ -40,8 +40,8 @@ graph LR
 
 - protoTw is the project MetaDevSpace on `HT-BETA`: a light root (its `.cgs`, pixi files, `.gitignore`, `README.md`), no product; its own branches are `MetaDevSpace_HT-BETA` (`.dev`, `.localSpec`, `.claude`, `.omniscience`) and `ComplexGitSync_MetaDevSpace_HT-BETA` (the memory). — `MetaDevSpace.md` §1
 - Never switch a branch and never merge: every member stays on its own `HT-BETA`, every MetaDevSpace mount on its branch, every shared mount on `main`. — `MetaDevSpace.md` §1, §2; `CLAUDE.md` §The boundary
-- A member is read-only for cgitsync and written only by `pixi run xos members` (`status`, `pull`, `commit -m`, `push`), which refuses any member not on `HT-BETA`; cawaqsviz and ht-synthcase-1 have no `HT-BETA` and are never written. — `MetaDevSpace.md` §1, §2
-- A member is written in this order: `xos members pull`, the change, `members commit`, `members pull --rebase`, then `members push` on the owner's word; the push stays direct (no merge, no pull request), `push` refuses a member origin is ahead of, and a conflict is aborted and left to the owner, never resolved by xos. — `MetaDevSpace.md` §2
+- A member is read-only for cgitsync and written only by `pixi run xos commit <member>` and `pixi run xos members` (`status`, `pull`, `push`; `commit -m` is kept one minor, then removed), which refuses any member not on `HT-BETA`; cawaqsviz and ht-synthcase-1 have no `HT-BETA` and are never written. — `MetaDevSpace.md` §1, §2
+- A member is written in this order: `xos members pull`, the change, `xos commit <member>`, `members pull --rebase`, then `members push` on the owner's word; the push stays direct (no merge, no pull request), `push` refuses a member origin is ahead of, and a conflict is aborted and left to the owner, never resolved by xos. — `MetaDevSpace.md` §2
 - Another OSp's planning (`<project>_HT-BETA`) is written only in an `.xos/` worktree opened by `pixi run xos open`, and only for what `merge request` or an owner's word names; a session ends with no uncommitted worktree it did not report. — `MetaDevSpace.md` §2, §5
 - The receiving OSp of a `dependencies/<folder>` is read from `scripts/xos.toml`, never guessed from the folder's name; a folder in neither table is asked of the owner. — `MetaDevSpace.md` §1
 - A diff outside MetaDevSpace's mounts and `.xos/` worktrees, a member on any branch but `HT-BETA`, or another OSp's planning no owner command named, is a blocking defect. — `MetaDevSpace.md` §2
@@ -75,7 +75,7 @@ graph LR
 - `pixi run cgitsync status`, from protoTw's root, shows `errors=0`, and `pixi run xos members status` shows every member on `HT-BETA`. — `MetaDevSpace-dev.md` §Before committing, step 3
 - CI never writes a version: a bump is a release decision made by a reader. — `Versioning.md` (dev-sync)
 - MetaDevSpace's version moves only with its public interface (the tree, `merge request`, `xos`), by `pixi run bump-version`, never by hand. — `Versioning.md` (.dev) §1, §3; `MetaDevSpace-dev.md` §Before committing, step 4
-- `tree_integrity.py` runs in every repository touched before any commit message, and a refusal blocks the message; `xos members commit` stages with `git add -A`, so this check is its only guard. — `AgentConduct.md` §4.5; `MetaDevSpace-dev.md` §Before committing, step 8
+- `tree_integrity.py` runs in every repository touched before any commit message, and a refusal blocks the message; `xos commit` runs it itself in each dirty repository and refuses on failure. — `AgentConduct.md` §4.5; `MetaDevSpace-dev.md` §Before committing, step 8
 - What MetaDevSpace does, or who writes where, changes `MetaDevSpace.md` in the same change; a new `xos` command goes in the root README's *Commands* table. — `MetaDevSpace-dev.md` §Before committing, steps 6, 7
 
 ## Implementing a ticket
