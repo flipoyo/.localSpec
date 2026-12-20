@@ -852,6 +852,12 @@ USRX, mount at `/var/twin/<account>`; development data and the outputs the pipel
 `/home/<login>/twin/<account>`. adminSys writes the rule and the places; it never writes a
 `.cgs` of another project.
 
+**The toolchain a twin builds with (CawaqsToolchain).** A twin builds its compiled code in the
+pixi environment of the project that declares it: `pixi run -m <path> <task>` for a mounted
+project such as cawaqs, with the toolchain (gcc, gfortran, make, bison, flex) from conda-forge,
+never the host's compilers. A GATE's host therefore needs only what the role `base` installs
+(git, pixi). adminSys writes this rule; it never writes the twin's task.
+
 **What runs as whom.** The pipeline runs as the twin's account, called by the ORX account. It
 reads `/var/twin/<account>` and `/data/twin/<account>`, writes its outputs to
 `/data/twin/<account>`, and writes the answer of a request into `/home/<login>/twin/<account>`
@@ -1008,6 +1014,15 @@ Module constants of `twin_host.py`: `PUBLIC_MODE = "2770"`, `AREA_MODE = "0750"`
 `DATA_ROOT_MODE = "0755"`; `PUBLIC_GROUP` is gone. The guards still allow the one string
 `.ukey` there (§8.11 row 18) and no word of the role's text may read as a key to the secret
 guard.
+
+**The role `build` (CawaqsToolchain).** `build` installs the group `build` of `packages.ini` (gcc,
+g++, gfortran, flex, bison, make and their companions) and is for a project installed outside
+pixi. A GATE's recipe stays `base`, `ssh-harden`, `gate` (§8.13.2). Until the owner's condition is
+met, `build` is also the safety net of MOLO1 and HTB1: it is declared on both. The condition: the
+twin builds through cawaqs's pixi environment on both hosts. Then `build` is dropped from both
+declarations, after the demonstration of 2027-01-06 (GD). The packages stay installed, because
+`asys` removes nothing. The group `build` must keep the commands gcc, gfortran, make, bison and
+flex on every family; `tests/test_role_build.py` fails when one is dropped.
 
 #### 8.13.6 Files and promises
 

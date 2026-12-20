@@ -54,6 +54,8 @@ graph LR
 - adminSys writes no SSH `Host` block: genkey reads the same `hosts.toml` and writes them. — `AdditionalSpecs.md` §8.15.5
 - An unlocked clone of the secrets repository lives on the admin's own machine only, never on a host. — `AdditionalSpecs.md` §8.15.7 (D4), `docs/04-secrets-git-crypt.md`
 - The `secrets/**` rule of `.gitattributes` stays one release as a guard, then goes; nobody creates or pushes the secrets repository but the owner. — `AdditionalSpecs.md` §8.15.6, §8.15.7
+- A twin builds its compiled code in the pixi environment of the project that declares it (`pixi run -m <path> <task>`), never with the host's compilers; a GATE host needs only what `base` installs, and `build` is for a project installed outside pixi (until GD also the safety net of MOLO1 and HTB1, then dropped from both declarations, packages kept). — `AdditionalSpecs.md` §8.13.2, §8.13.5
+- The group `build` keeps the commands gcc, gfortran, make, bison and flex on every family; a test fails if one is dropped. — `AdditionalSpecs.md` §8.13.5
 - A `Directory` with `mode=""` leaves the mode as found, neither set nor checked; the twin-host role uses it for `/home/<account>/.cgs` only (D7). — `AdditionalSpecs.md` §8.13.5
 - Python work goes through `pixi`, never bare `pip`, `python -m pip` or `venv`. — `DevSpecs.md` §Python Environment and Package Management
 
