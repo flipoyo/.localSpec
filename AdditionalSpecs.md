@@ -628,14 +628,14 @@ comes from the wallet into the crypt store with no file (`crypt-add --from-walle
 relocks by itself (`--remain`, `crypt-run`), and `genkey identity list` says which e-mail holds what.
 Exit status as §2.1: 0 done, 1 a `KeyGenError` (message on stderr, no stack trace, nothing written),
 2 a usage error (argparse). Owner's answers, 2026-12-22 (D1 to D11 of the ticket): D1 purpose
-`gk/backup/v1`; D2 name `<pseudo>.bck.ukey`; D3 the pseudo is kept inside the archive and `load`
-needs none; D4 a store file the main password does not open is packed only if another `--email`
+`gk/backup/v1`; D2 name `<pseudo>.bck.ukey` (**amended 2026-12-22 by the owner after the first real run, twice: the local file and the attachment are `<TS>-<uid>.bck.ukey`, with no e-mail; the e-mail appears only in the title of the wallet item, `<TS>-<label>.bck.ukey`, one item per backup; see A2, A3**); D3 the pseudo is kept inside the archive and `load`
+needs none (the label is the pseudo, by default the **full** e-mail); D4 a store file the main password does not open is packed only if another `--email`
 opens it; **D5 the 1.4.0 layout (the two loose attachments `<uid>.ukey` and `<uid>.crypt.ukey`) is dropped, and
 because §5 listed it, that is a `MAJOR`: 2.0.0 at G1**; D6 the master password is asked once;
 D7 relock by a `systemd-run --user` timer, a detached helper where it is absent; D8 a second `--remain`
 replaces the timer; D9 a git-crypt key is the one attachment of the wallet item `ITEM`; D10 a
 `local-memory-clean-up` flag for a leftover archive is a later patch, out of scope; D11 two releases,
-G1 (wallet repaired, `bck-up` in) then G2. **Released: G1 is 2.0.0** (A1 to A3 and the `bck-up` and `wallet` commands of A7); **G2** brings A4 to A6 and the rest of A7 (`crypt-add --from-wallet`, `--remain`, `crypt-run`, `identity list`, S13, S14).
+G1 (wallet repaired, `bck-up` in) then G2. **Released: G1 is 2.0.0 (with the layout of one wallet entry `genkey sealed files` and one attachment per backup, superseded by 2.0.1: the names and the one-item-per-backup layout below are 2.0.1, a PATCH by the owner since 2.0.0 shipped a day earlier and nothing needed converting; a 2.0.0 item is read only with `--item`)** (A1 to A3 and the `bck-up` and `wallet` commands of A7); **G2** brings A4 to A6 and the rest of A7 (`crypt-add --from-wallet`, `--remain`, `crypt-run`, `identity list`, S13, S14).
 
 **The multi-identity argument rule** (used by `bck-up create` and `identity list`). `--email E` may be
 given several times. Passwords go with them by position: none given means one `getpass` prompt per
@@ -680,10 +680,15 @@ class ArchiveInfo:
     made: str                    # "YYYY-MM-DDTHH:MM:SSZ", UTC
     files: tuple[str, ...]       # member names, sorted
 
-def check_pseudo(pseudo: str) -> str: ...        # 1 to 64 of [A-Za-z0-9._-], not starting with "." or "-"; else ArchiveError(f"refusing the pseudo {pseudo!r}: use 1 to 64 letters, digits, dot, dash or underscore")
-def default_pseudo(email: str) -> str: ...       # the part before "@", every other character replaced by "_", cut at 64, leading "." and "-" removed; empty gives "genkey" (D3)
-def archive_name(pseudo: str) -> str: ...        # check_pseudo(pseudo) + ARCHIVE_SUFFIX (D2)
-def pack_store(kg: KeyGen, directory: Path | None = None, *, pseudo: str,
+def check_pseudo(pseudo: str) -> str: ...        # 1 to 229 of [A-Za-z0-9._@+-], not starting with "." or "-"; else ArchiveError(f"refusing the pseudo {safe_text(pseudo)!r}: use 1 to 229 letters, digits, dot, dash, underscore, @ or +")
+def default_pseudo(email: str) -> str: ...       # the FULL e-mail, every other character replaced by "_", cut at 229, leading "." and "-" removed; empty gives "genkey"
+def compact_ts(made: str | datetime) -> str: ... # "YYYYMMDDTHHMMSSZ" (UTC) from the manifest date or a datetime (naive = UTC); else ArchiveError
+def archive_name(uid: str, made: str | datetime) -> str: ...   # f"{compact_ts(made)}-{uid}.bck.ukey": the LOCAL FILE name and the wallet ATTACHMENT name; uid = the main identity's (64 hex digits, else ArchiveError("refusing the uid: it is 64 hex digits")); never an e-mail
+def item_title(label: str, made: str | datetime) -> str: ...  # f"{compact_ts(made)}-{check_pseudo(label)}.bck.ukey": the wallet ITEM TITLE, the only place an e-mail goes
+def parse_archive_name(name: str) -> tuple[str, str] | None: ...  # (ts, uid) of ^(\d{8}T\d{6}Z)-([0-9a-f]{64})\.bck\.ukey$, else None
+def parse_item_title(title: str) -> tuple[str, str] | None: ...    # (ts, label) of ^(\d{8}T\d{6}Z)-([A-Za-z0-9._@+-]{1,229})\.bck\.ukey$, else None (an older <pseudo>.bck.ukey is not one)
+def select_archives(titles: Sequence[str], label: str, at: str | None = None) -> list[str]: ...   # titles of that label, newest first; with `at`, only those whose TS starts with it
+def pack_store(kg: KeyGen, directory: Path | None = None, *, pseudo: str,  # `now` is the one moment of the manifest AND of the name: the CLI computes it once
                others: Sequence[KeyGen] = (), now: Callable[[], datetime] | None = None) -> tuple[bytes, list[str]]: ...
 def archive_info(kg: KeyGen, sealed: bytes) -> ArchiveInfo: ...
 def unpack_store(kg: KeyGen, sealed: bytes, directory: Path | None = None, *,
@@ -696,7 +701,8 @@ def unpack_store(kg: KeyGen, sealed: bytes, directory: Path | None = None, *,
   under its own name, bytes unchanged (each stays sealed under its own identity). Never a `.bak`, never a
   file of `~/.ssh`, never `~/.ssh/config`. D4: a member that `kg` does not open (a `<uid>.ukey` whose
   `uid` is not `kg`'s, or its crypt store) is packed only if one of `others` has that `uid`, and that other
-  `KeyGen` opens it; else `ArchiveError(f"{name} is sealed under another identity that no --email opens: nothing made; give that --email too")`.
+  `KeyGen` opens it. **Every** such file is collected first, then one multi-line `ArchiveError` (nothing is packed) reads, in this order:
+  `nothing made: <N> sealed file(s) of the store are sealed under an identity that none of the --email you gave opens:`, one line per file `  <name>  (changed YYYY-MM-DD HH:MM)` (local time of the file, `<name>` through `safe_text`), an explanation that a sealed file cannot name its own e-mail and none is stored beside the files (it is the e-mail used when the file was made), then `Next: give it as another --email, for example: genkey bck-up create --email MAIN --email OTHER --to-wallet. To test one e-mail alone, run: genkey list --file --email OTHER (it opens only the file of that e-mail and master password).` and last `Nothing was written, and nothing was sent to the wallet.` (the file's own `kg` that fails to open it keeps `<name> does not open with this e-mail and master password: nothing made`).
   No file of the store: `ArchiveError("no sealed file to pack: nothing made. Make the first with: genkey create --email EMAIL --universal")`.
 - The tar is uncompressed, ustar, no folder, uid and gid 0, empty owner names, mode 0600, mtime 0. **Its first
   member is `archive.json`** (`json.dumps({"format": 1, "pseudo": ..., "made": ..., "files": [sorted names]}, sort_keys=True)`), then
@@ -718,20 +724,20 @@ def unpack_store(kg: KeyGen, sealed: bytes, directory: Path | None = None, *,
   before any write**; with `force`, replaced and the old one is `<name>.bak`). Returns `(name, status)` in member order.
 
 **A3, the adapter, in `wallet.py`** (imports `keygen`, never the reverse; `push_sealed` and `pull_sealed` are removed;
-`WalletAdapter`, `BitwardenAdapter`, `WalletError`, `get_adapter`, `WALLETS`, `ENTRY_NAME` stay):
+`WalletAdapter`, `BitwardenAdapter`, `WalletError`, `get_adapter`, `WALLETS` stay; **`ENTRY_NAME` and the 1.4.0 entry are gone and never read**; `ARCHIVE_SUFFIX = ".bck.ukey"` is added; `archive.item_title` is exported from the package):
 
 ```python
 WALLETS: tuple[str, ...] = ("bitwarden",)          # the values of --wallet and of --to-wallet / --from-wallet; the first is the default
-ENTRY_NAME: str = "genkey sealed files"            # the one wallet entry that holds the archive
+ARCHIVE_SUFFIX: str = ".bck.ukey"                  # a wallet item of genkey is titled <TS>-<label>.bck.ukey and holds ONE attachment <TS>-<uid>.bck.ukey
 
 class WalletError(KeyGenError): ...
 
 class WalletAdapter(Protocol):                     # typing.Protocol, runtime_checkable
     name: str
     def available(self) -> bool: ...               # installed AND unlocked; never raises
-    def push(self, name: str, data: bytes) -> None: ...        # unchanged signature: attachment `name` of ENTRY_NAME
-    def pull(self, name: str) -> bytes: ...                    # unchanged: WalletError(f"the wallet holds no {name}") if absent
-    def names(self) -> list[str]: ...                          # NEW: the attachment names of ENTRY_NAME, sorted; [] when the entry is absent
+    def push(self, title: str, attachment_name: str, data: bytes) -> None: ...   # CHANGED: ONE new item titled `title`, ONE attachment `attachment_name`
+    def pull(self, title: str) -> bytes: ...                   # the one .bck.ukey attachment of the item titled exactly `title` (its name need not be known)
+    def names(self) -> list[str]: ...                          # NEW: sorted titles of the items of the title form `<TS>-<label>.bck.ukey` that hold exactly one .bck.ukey attachment
     def read_attachment(self, item: str, name: str | None = None) -> bytearray: ...   # NEW: any item, bytes through stdout, no file
 
 class BitwardenAdapter:
@@ -745,9 +751,8 @@ def get_adapter(name: str) -> WalletAdapter: ...   # WalletError(f"unknown walle
 ```
 
 - Everything of the 1.4.0 adapter that stays: `available()` (`which("bw")` and `bw status` says `unlocked`; the
-  session is the inherited `BW_SESSION`, never asked, stored, printed, set or put in an argument, S12); the entry
-  search by exact name and `several wallet entries are named <ENTRY_NAME>: keep one`; the entry's creation as a
-  secure note holding no secret; a name is a bare file name (`WalletError("refusing the wallet name <repr>")`); a `bw`
+  session is the inherited `BW_SESSION`, never asked, stored, printed, set or put in an argument, S12); the item
+  search by exact title; the item is a secure note with empty `notes` (no secret); a name is a bare file name (`WalletError("refusing the wallet name <repr>")`); a `bw`
   that exits non-zero is `WalletError(f"bw failed: {first stderr line, at most 200 characters, through safe_text}")`,
   its stdout never repeated.
 - **The temporary folder.** Sealed bytes reach `bw` only in a 0600 file in a fresh 0700 `tempfile.mkdtemp` folder, removed
@@ -755,15 +760,21 @@ def get_adapter(name: str) -> WalletAdapter: ...   # WalletError(f"unknown walle
   private `/tmp` and no hidden folder, and sees `SNAP_USER_COMMON` only), its name `genkey-wallet-<random>`; if
   `~/snap/bw/common` does not exist: `WalletError("the snap bw has no ~/snap/bw/common folder: run bw once, then try again")`. The
   path given to `bw` is absolute. Otherwise the system temporary folder, as in 1.4.0. `resolve` and `which` are the seams: tests never need a snap.
-- **`push(name, data)` uploads first, deletes after.** It records the ids of the attachments already called `name`, runs
-  `bw create attachment --file <tmp> --itemid <id>`, reads the item back and requires that an attachment `name` that
-  is not one of the recorded ids now exists, **and only then** runs `bw delete attachment` for each recorded id, then
-  refreshes the entry's `notes` date. A failed upload or read-back leaves the old attachment in place and raises
-  `WalletError`. A failed deletion after a good upload: `WalletError(f"uploaded {name}, but the old copy was not removed: {the bw failed: text}")`.
+- **One item per backup (owner, 2026-12-22).** The wallet holds one Bitwarden secure note **per archive**, titled `<TS>-<label>.bck.ukey`
+  (`<label>`: `--pseudo`, else the full first e-mail), empty `notes`, **exactly one attachment `<TS>-<uid>.bck.ukey`** (no e-mail in a
+  file or attachment name). Nothing is read or written on the 1.4.0 entry `genkey sealed files`. Titles are unique per push, so no old copy is replaced.
+- **`push(title, attachment_name, data)`**: both names pass `_check_name` (a bare file name); refused when an item has that exact **title**
+  (`WalletError(f"the wallet already holds {safe_text(title)}")`, before anything is created); creates the item, runs
+  `bw create attachment --file <tmp> --itemid <id>` (the file named `attachment_name`), reads the item back and requires exactly one
+  attachment, named `attachment_name`. On any failure after the item exists it runs **`bw delete item <id> --permanent` on that item only,
+  the `id` bw returned for the item this call just created**, and re-raises; if that delete fails too the message is
+  `f"{failure}; the new item {safe_text(title)} was not removed: {bw error}"`. **No other item is ever deleted or edited**, and no attachment is deleted.
   **A `bw` that exits 0 and leaves no file** where it was told to write (pull) or does not list the new attachment (push) is named:
   `WalletError("bw wrote nothing: it exited without error but no file was made; a snap bw only sees ~/snap/bw/common")`, never reported as an empty wallet.
-- `pull(name)`: `bw get attachment <attachment id> --itemid <id> --output <tmp>` in the same kind of folder (the attachment's **id**, found by its exact file name, not the name: `bw` matches a name by substring); absent entry or
-  attachment: `WalletError(f"the wallet holds no {name}")`.
+- `pull(title)`: finds the items titled exactly `title` (several: `WalletError(f"several wallet items are named {safe_text(title)}: keep one")`),
+  takes the item's **one** `.bck.ukey` attachment, and runs `bw get attachment <attachment id> --itemid <id> --output <tmp>` in the same kind of folder
+  (the attachment's **id**, not its name: `bw` matches a name by substring); none, or not exactly one:
+  `WalletError(f"the wallet holds no {safe_text(title)} with exactly one .bck.ukey attachment")`.
 - `read_attachment(item, name=None)` (point 1 of the request): finds the item named `item` among all items (exact name; `bw get item`-style
   search; several: `WalletError(f"several wallet items are named {item}: keep one")`; none:
   `WalletError(f"the wallet holds no item {item}")`), takes its attachments (`name` None: the only one; none:
@@ -852,9 +863,9 @@ sorted. Never a secret, never a key's bytes, never a path in the output.
 
 ```
 genkey bck-up create --email E [--email E2 ...] [--password-fd N ...] [--pseudo P] [--out PATH | --to-wallet [NAME]]
-genkey bck-up load   --email E [--password-fd N] [--force] ( PATH | --from-wallet [NAME] [--pseudo P] )
+genkey bck-up load   --email E [--password-fd N] [--force] ( PATH | --from-wallet [NAME] [--item TITLE | [--pseudo P] [--at TS]] )
 genkey wallet push [--wallet NAME] --email E [--email E2 ...] [--password-fd N ...] [--pseudo P]
-genkey wallet pull [--wallet NAME] --email E [--password-fd N] [--pseudo P] [--force]
+genkey wallet pull [--wallet NAME] --email E [--password-fd N] [--item TITLE | [--pseudo P] [--at TS]] [--force]
 genkey crypt-add [REPO] --from-wallet ITEM [--attachment NAME] [--wallet NAME] [--name OWNER/NAME] --email E [--password-fd N]
 genkey crypt-unlock [REPO] [--remain [MINUTES]] [--name OWNER/NAME] --email E [--password-fd N]
 genkey crypt-run [REPO] [--remain MINUTES] [--name OWNER/NAME] --email E [--password-fd N] -- COMMAND [ARG ...]
@@ -864,7 +875,7 @@ genkey identity list [--email E ...] [--password-fd N ...]
 - `wallet push` is exactly `bck-up create ... --to-wallet NAME` and `wallet pull` exactly `bck-up load ... --from-wallet NAME`
   (`--wallet` is the wallet's name, default `bitwarden`, one of `WALLETS`; another value is a usage error, 2). `--to-wallet` and
   `--from-wallet` without a value mean `bitwarden`. `--out` with `--to-wallet`, `PATH` with `--from-wallet`, neither on `load`, no `--email` on `create` or `load`, a `--pseudo` that
-  `check_pseudo` refuses (that one is exit 1, `ArchiveError`), `--remain` outside 1 to 1440 or not a whole number (2), `crypt-run` with no command after `--` (2), `crypt-add --from-wallet` without `--email` (2) are errors as marked.
+  `check_pseudo` refuses (that one is exit 1, `ArchiveError`); `--pseudo`, `--item` or `--at` without `--from-wallet` or with a `PATH` (`--pseudo, --item and --at go with --from-wallet`), `--item` together with `--pseudo` or `--at` (`--item names one archive: do not add --pseudo or --at`), an `--item` that does not end in `.bck.ukey`, and an `--at` that is not the start of a UTC moment such as `20261222` or `20261222T1645` (all exit 2); `--remain` outside 1 to 1440 or not a whole number (2), `crypt-run` with no command after `--` (2), `crypt-add --from-wallet` without `--email` (2) are errors as marked.
   Neither command runs by itself after an addition (S12). `genkey where` is unchanged (its `copy to your wallet` list keeps naming the files the archive holds).
 - **`bck-up create`**, in this order, **every refusal before any file or `bw` call that writes**:
   1. usage; the `--out` target and the target folder (never inside a git work tree: `refusing to write an archive inside a git work tree: <folder>`; never inside the store folder: `refusing to write an archive inside the store folder`;
@@ -872,16 +883,17 @@ genkey identity list [--email E ...] [--password-fd N ...]
   2. the passwords (the multi-identity rule; once each);
   3. the main UniversalKey is opened with the first e-mail and its password (`no UniversalKey opens with this e-mail and master password: nothing made`), and every other e-mail likewise (the same text with that e-mail) **before** any `bw` call or file;
   4. with `--to-wallet`: the adapter checks (`bw (the Bitwarden command-line tool) was not found: install it, then run: bw login`; `Bitwarden is locked: run bw unlock, then export the BW_SESSION line it prints, then run genkey bck-up create again`; for `wallet push` the last words are `genkey wallet push again`);
-  5. `pack_store` (D4 refusal above), then the write: without `--out` and `--to-wallet` the file `./<pseudo>.bck.ukey` (`<pseudo>` from `--pseudo`, else `default_pseudo(first e-mail)`), `--out PATH` the exact file (or, when `PATH` is an existing folder, `<folder>/<pseudo>.bck.ukey`), 0600, atomic, in a 0700-or-existing folder; `--to-wallet`, `adapter.push(<pseudo>.bck.ukey, data)`.
-  Output, stdout:
+  5. one stdout line per `--email`, in order, **after the adapter check and before packing**: `main identity <email>: opens <uid>.ukey` for the first, `also identity <email>: opens <uid>.ukey` for each other (`<email>` through `safe_text`, `<uid>.ukey` the file name of that identity, which `genkey where` also prints), so the user sees which identity opened which file;
+  6. `pack_store` (D4 refusal above), then the write: the moment `now` is taken **once** (UTC) and is both the manifest's `made` and the name's `TS`; the file name and the attachment name are `<TS>-<uid>.bck.ukey` (`uid` of the **main** identity, the first `--email`; **no e-mail ever in a file or attachment name**) and the wallet item title is `item_title(label, now)` = `<TS>-<label>.bck.ukey` (`<label>` is `--pseudo`, else the full first e-mail through `default_pseudo`); without `--out` and `--to-wallet` the file `./<TS>-<uid>.bck.ukey`, `--out PATH` the exact file (it must end `.bck.ukey`) or, when `PATH` is an existing folder, `<folder>/<TS>-<uid>.bck.ukey`, 0600, atomic, never over an existing file, in a 0700-or-existing folder; `--to-wallet`, `adapter.push(title, <TS>-<uid>.bck.ukey, data)` (one new item). **`--out` is checked twice**: before any password (the folder is not in a git work tree or the store, the file name ends `.bck.ukey`, an `--out` file does not already exist) and after the password for the real `<TS>-<uid>` name.
+  Output, stdout (after the identity lines of step 5):
   ```
   packed <name>
   packed <name>
-  archive: <pseudo>.bck.ukey, <n> file(s), sha256 <64 hex digits>
+  archive: <TS>-<uid>.bck.ukey, <n> file(s), sha256 <64 hex digits>
   written to <path>
   ```
-  and, with `--to-wallet`, the last line is instead `wallet: bitwarden, entry "genkey sealed files", attachment <pseudo>.bck.ukey`. The `<name>`s are file names of the store, `sha256` is of the sealed archive.
-- **`bck-up load`**: usage; the password (once; the e-mail only opens, no pseudo is needed, D3); the archive is read (`PATH`, at most 256 MiB, `cannot read <path>`; or `--from-wallet`: the adapter checks as above with `create` replaced by `load` (and `pull` by `wallet pull`), then `adapter.pull(<pseudo>.bck.ukey)` for `--pseudo P`; without it the only attachment ending `.bck.ukey` in `adapter.names()`; none: `the wallet holds no archive`; several: `the wallet holds several archives (<names>): choose one with --pseudo`); `unpack_store` with `force`. Output, stdout:
+  and, with `--to-wallet`, the last line is instead `wallet: bitwarden, item <TS>-<label>.bck.ukey, attachment <TS>-<uid>.bck.ukey`. The `<name>`s are file names of the store, `sha256` is of the sealed archive.
+- **`bck-up load`**: usage; the password (once; the e-mail only opens, no pseudo is needed, D3); the archive is read (`PATH`, at most 256 MiB, `cannot read <path>`; or `--from-wallet`: the adapter checks as above with `create` replaced by `load` (and `pull` by `wallet pull`), then, **with `--item TITLE`**, `adapter.pull(TITLE)` (the exact title; also an older item with another title if it holds exactly one `.bck.ukey` attachment); else among `adapter.names()` the titles `select_archives(titles, label, at)` where `<label>` is `--pseudo`, else the full `--email`: the newest, or the newest whose TS starts with `--at` (older-titled items are never picked without `--item`). It prints `using <title>` (through `safe_text`) before it pulls. Refusals (exit 1): `the wallet holds no archive` (no archive item at all); `the wallet holds no archive of <label>; it holds: <titles>`; `the wallet holds no archive of <label> at <at>; it holds those made at: <TS, ...>` (lists through `safe_text`, **capped at 10, newest first, then `... and N more`**); a title is never trusted: only a title matching `parse_item_title` is chosen by label, and any title given to `pull` is a bare file name (`_check_name`)); `unpack_store` with `force`. Output, stdout:
   ```
   unpacked <name> (written)
   unpacked <name> (same)
@@ -958,7 +970,7 @@ something is. Each has a test or a documented check.
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
 | S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is; the relock is S13) |
 | S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git or one whose tracking it cannot tell; resolves a `--file` parent with `realpath` and works on that path; walks only the real home, `/tmp` and the runtime folder (the last two for the user's own files only) and never locks outside the real home; runs no program named by a repository's config (a `--repo` or `crypt-lock` repository whose local config has a filter other than git-crypt's own, `core.fsmonitor`, a hooks path, `core.sshCommand`, pager, editor, askPass, `diff.external`, a textconv, a credential helper, an alias or an include is skipped, `its git configuration runs a program (filter): not locked`, read with `git config --local --null --list` before any `git status` or lock); never overwrites a file with several names; prints every filesystem text through `safe_text`; never touches a proper place or the wallet's data; removes by default no private key but an ssh key (OpenSSH, or a PEM RSA, EC or DSA key named `id_*` or with a `.pub` beside it), a git-crypt key or a sealed-file copy, any other private key being kept, uncounted and pathless outside `--dry-run`, and removed only when named with `--file`; never removes a clipboard manager history outside the real home; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
-| S12 | `bck-up create`, `bck-up load`, `wallet push` and `wallet pull` (§2.4) send and restore **sealed files only** (`<uid>.ukey`, `<uid>.crypt.ukey` and any sealed kind added later), packed in one archive sealed again under the main identity (`gk/backup/v1`), never the master password, a passphrase, a plain key, `~/.ssh/config` or a `.bak`; genkey holds no secret of the wallet: the `bw` session is the one the tool already has open (`BW_SESSION`, inherited unchanged, never asked, stored, printed, set or put in an argument, so S6 is kept); sealed bytes reach `bw` only through a 0600 file in a fresh 0700 `tempfile.mkdtemp` folder (under `~/snap/bw/common/` for a snap `bw`) removed whatever happens, never in an argument, a log line, an exception text or a file left behind; `create` opens the main UniversalKey with the e-mail and password **before** any `bw` call or file, so a typo seals nothing; a store file the main password does not open is packed only when another `--email` opens it; `load` checks the whole archive (opens, the members only sealed-file names, no path, link, second copy or extra member, the own identity's files open) **before the first write**, writes each file atomically 0600 in a 0700 folder, never inside a git work tree, and refuses a differing file unless `--force`, which keeps the old one as `.bak`; a push uploads before it deletes the old attachment; a wallet name is a bare file name; a `bw` error shows one line of its stderr through `safe_text`, never its stdout; the archive file is written only where it is asked (`--out` or the current folder), never inside the store folder or a git work tree and never over an existing file; nothing runs `bck-up create`, `wallet push` or `wallet pull` by itself; `identity list` is read-only and prints no key bytes, fingerprint or path |
+| S12 | `bck-up create`, `bck-up load`, `wallet push` and `wallet pull` (§2.4) send and restore **sealed files only** (`<uid>.ukey`, `<uid>.crypt.ukey` and any sealed kind added later), packed in one archive sealed again under the main identity (`gk/backup/v1`), never the master password, a passphrase, a plain key, `~/.ssh/config` or a `.bak`; genkey holds no secret of the wallet: the `bw` session is the one the tool already has open (`BW_SESSION`, inherited unchanged, never asked, stored, printed, set or put in an argument, so S6 is kept); sealed bytes reach `bw` only through a 0600 file in a fresh 0700 `tempfile.mkdtemp` folder (under `~/snap/bw/common/` for a snap `bw`) removed whatever happens, never in an argument, a log line, an exception text or a file left behind; `create` opens the main UniversalKey with the e-mail and password **before** any `bw` call or file, so a typo seals nothing; a store file the main password does not open is packed only when another `--email` opens it; `load` checks the whole archive (opens, the members only sealed-file names, no path, link, second copy or extra member, the own identity's files open) **before the first write**, writes each file atomically 0600 in a 0700 folder, never inside a git work tree, and refuses a differing file unless `--force`, which keeps the old one as `.bak`; a push makes one new item per archive, refuses an existing title, and on failure deletes (`--permanent`) only the item it just made, never another item; a wallet name is a bare file name; a `bw` error shows one line of its stderr through `safe_text`, never its stdout; the archive file is written only where it is asked (`--out` or the current folder), never inside the store folder or a git work tree and never over an existing file; nothing runs `bck-up create`, `wallet push` or `wallet pull` by itself; `identity list` is read-only and prints no key bytes, fingerprint or path |
 | S13 | **A repository is closed by default.** `crypt-unlock` always relocks: after 5 minutes, or the minutes of `--remain` (1 to 1440), by a `systemd-run --user` timer, or a detached helper where it is absent; the relock is `genkey crypt-lock <repository>`, which never passes `--force`, so a tree with uncommitted changes stays open and is named; a second `--remain` on one repository replaces its timer and prints the new end time; `crypt-run` unlocks, runs the command with the caller's environment, input and folder unchanged, and relocks in a `finally` whatever the exit, exiting with the command's status, and leaves a repository that was already unlocked as it found it; if no relock can be scheduled the repository is locked again at once; the timer, the helper and their arguments hold no secret; `crypt-unlock` always warns on stderr that the key stays in `.git/git-crypt/` until the printed time or `genkey crypt-lock` (S10); a reboot ends a helper, and `genkey crypt-lock` is then the only way to close |
 | S14 | **A git-crypt key from the wallet never rests on a filesystem.** `crypt-add --from-wallet` reads it from the wallet tool's stdout into a `bytearray`, gives it to `git-crypt` on stdin, seals it in the crypt store and overwrites the buffer, in a `finally`; the only file allowed is S10's fallback, and only on a `tmpfs`, else the command refuses and does nothing; no file of the key appears in the home or temporary folders; the repository is closed again at the end and a failure relocks it; every refusal (name held, repository already unlocked, item or attachment missing or ambiguous) comes before the first change; the master password is read with `getpass` or `--password-fd` and never from a clipboard, and `docs` tells a person with no wallet connection to type it or use the wallet's auto-type; Python cannot promise that no `str` copy, swap page or core dump holds a secret, and `docs` says so and asks the host for encrypted swap |
 
@@ -983,7 +995,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
 
 ## 5. What may never change
 
-- The wallet entry's name `genkey sealed files`, the archive's name form `<pseudo>.bck.ukey` and its attachment, `wallet`'s two words `push` and `pull` and `bck-up`'s two words `create` and `load` once released (§2.4). **The 1.4.0 layout (two loose attachments named `<uid>.ukey` and `<uid>.crypt.ukey`) was listed here and is dropped on 2026-12-22 (owner, D5: the wallet held nothing from it, the push having failed): that is a `MAJOR`, 2.0.0, and from it `pull` and `load` no longer read it.**
+- The archive's file and attachment name form `<TS>-<uid>.bck.ukey` (UTC `YYYYMMDDTHHMMSSZ`, `uid` of the main identity, never an e-mail) and the wallet item title form `<TS>-<label>.bck.ukey` (label the pseudo or the full e-mail), `wallet`'s two words `push` and `pull` and `bck-up`'s two words `create` and `load` once released (§2.4). **The 1.4.0 layout (two loose attachments named `<uid>.ukey` and `<uid>.crypt.ukey` on the entry `genkey sealed files`, which genkey no longer reads or writes) was listed here and is dropped on 2026-12-22 (owner, D5: the wallet held nothing from it, the push having failed): that is a `MAJOR`, 2.0.0, and from it `pull` and `load` no longer read it. 2.0.0's own layout (one entry, a dated attachment per backup) was replaced in 2.0.1 by one item per backup (above); the names of 2.0.1 are the frozen ones.**
 - The archive's bytes: `BACKUP_INFO = b"gk/backup/v1"`, the blob magic `GKB1`, its layout (magic, nonce, 8-byte length, ciphertext, tag, the first 24 bytes as associated data), the tar member `archive.json` with `format: 1`.
 
 - The UniversalKey's bytes: the HKDF info `atCGS/glyph/v1`, the magic `CGSG`, the version
