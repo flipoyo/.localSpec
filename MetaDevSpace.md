@@ -51,7 +51,8 @@ graph LR
    the owner refused; so for cgitsync a member is read-only: `status`, `fetch`, `pull` reach it,
    `commit` and `push` never do. Members are written with git, by `pixi run xos members`, which
    refuses any member not on `HT-BETA` and never switches a branch. A member with no `HT-BETA` yet
-   (cawaqsviz, ht-synthcase-1) sits on its own line and is not written at all.
+   (cawaqsviz) sits on its own line and is not written at all. ht-synthcase-1 has been on its own
+   `HT-BETA` since 2026-12-22 (owner), a member like the others; its tickets stay hosted.
 3. **Every OSp's planning, reachable**: MetaDevSpace's own is mounted; every other OSp's is the branch
    `<project>_HT-BETA` of the same repositories, opened as a git worktree under `.xos/` by
    `pixi run xos open <OSp>` (no mount changes branch).
@@ -60,7 +61,7 @@ graph LR
 |---|---|---|---|
 | adminSys, sshKeyGen, atCGS (project `cgs`), ComplexGitSync | `adminSys_HT-BETA`, `sshKeyGen_HT-BETA`, `cgs_HT-BETA`, `ComplexGitSync_HT-BETA` | the owner | yes (the owner) |
 | HydrologicalTwinAlphaSeries, HydrologicalTwinBetaSeries | `HydrologicalTwinAlphaSeries_HT-BETA`, `HydrologicalTwinBetaSeries_HT-BETA` | DEV1 | **asked of DEV1** |
-| ht-synthcase-1 (no `HT-BETA` yet, never written) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/ht-synthcase-1/` | DEV1 | **yes (DEV1, 2026-12-18)** |
+| ht-synthcase-1 (on its own `HT-BETA` since 2026-12-22; no planning branch yet) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/ht-synthcase-1/` | DEV1 | **yes (DEV1, 2026-12-18)** |
 | cawaqsviz (no `HT-BETA` yet, never written) | none: **hosted** in MetaDevSpace's `.dev`, `DevTickets/hosted/cawaqsviz/` | DEV1 | **asked of DEV1** |
 | cawaqs (`gitlab:cawaqs/cawaqs`, mounted 2026-12-20 on its own `HT-BETA`) | `cawaqs_HT-BETA` | the owner | yes (the owner) |
 
@@ -109,7 +110,7 @@ Each repository comes from `xos.toml` and `.config/protoTw.cgs`, never from a fo
 | `MetaDevSpace` (also `protoTw`) | the root, `.agent/.local/{.dev,.localSpec,.claude}`, `.omniscience` | `cgitsync`'s own: `xos` makes no branch check here | `cgitsync commit -m MSG --all`: its pair gate, message policy and branch check still apply |
 | a `[spaces]` key that is also a member (`adminSys`, `sshKeyGen`, `atCGS`, `ComplexGitSync`, `cawaqs`, `HydrologicalTwinAlphaSeries`, `HydrologicalTwinBetaSeries`); an alias such as `HTAS` resolves to its canonical key | the member, and each dirty `.xos/<repo>/<OSp>/` worktree of that space | `HT-BETA` for the member, `<project>_HT-BETA` for a worktree | `git add -A`, then `git commit -m MSG` |
 | a `[spaces]` key with no member (none today; `cawaqs` was one until 2026-12-20) | none | none | refused (D2): it must first be mounted as a member |
-| a `[hosted]` member (`cawaqsviz`, `ht-synthcase-1`) | none | none | refused: its tickets are MetaDevSpace's `.dev`; use `MetaDevSpace`. The member is never written |
+| a `[hosted]` member (`cawaqsviz`, `ht-synthcase-1`) | none | none | refused: its tickets are MetaDevSpace's `.dev`; use `MetaDevSpace`. cawaqsviz is never written; ht-synthcase-1, on `HT-BETA` since 2026-12-22, is reached by `xos members pull` and `push`, and committed in it by its line owner |
 | anything else | none | none | refused as unknown |
 
 ### 2.1.2 The checks, in order

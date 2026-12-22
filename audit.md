@@ -49,8 +49,10 @@ graph LR
   run from protoTw, and by rule it does not (`MetaDevSpace.md` §5).
 - `cgitsync status` warns at every run that the project is `MetaDevSpace` but its root repository is
   `protoTw`. That is intended: the project's name gives the branches and tags (`Versioning.md` §5).
-- cawaqsviz and ht-synthcase-1 have no `HT-BETA`. They sit on their own line, are never written, and
-  their tickets are hosted in `.dev`'s `DevTickets/hosted/`.
+- cawaqsviz has no `HT-BETA`. It sits on its own line and is never written. ht-synthcase-1 is on its
+  own `HT-BETA` since 2026-12-22. The tickets of both are hosted in `.dev`'s `DevTickets/hosted/`.
+- `xos commit` refuses a hosted member, so ht-synthcase-1's own changes are committed in it by its
+  line owner; while it is dirty, `xos commit MetaDevSpace` refuses (check 1).
 - `xos transfer` reads the ticket from `origin/<sending branch>`, so a dependency ticket must be
   pushed before it can be transferred.
 
