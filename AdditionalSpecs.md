@@ -836,7 +836,7 @@ class GitCrypt:
 
 - `unlock_timed` is `unlock` followed by `schedule_relock`; if scheduling fails the repository is locked again at once and
   `GitCryptError` is raised (a key that cannot be relocked is not left behind). `remain_minutes` outside 1 to `MAX_REMAIN`: `GitCryptError`.
-- **The mechanism (D7).** With `systemd-run` on the path and a user manager reachable: `systemd-run --user --quiet --collect --on-active=<N>m --unit=genkey-relock-<h> --setenv=PATH=<the caller's PATH> -- <sys.executable> -m sshKeyGen crypt-lock <absolute work tree>` (the `--setenv=PATH` is needed because the user manager's own PATH may not hold `git-crypt` when it lives in a pixi or conda environment; PATH is no secret; **owner check at G2: the interpreter `sys.executable` must be able to import `sshKeyGen`**),
+- **The mechanism (D7).** With `systemd-run` on the path and a user manager reachable: `systemd-run --user --quiet --collect --on-active=<N>m --unit=genkey-relock-<h> --setenv=PATH=<the caller's PATH> -- <sys.executable> -m sshKeyGen crypt-lock <absolute work tree>` (the `--setenv=PATH` is needed because the user manager's own PATH may not hold `git-crypt` when it lives in a pixi or conda environment; PATH is no secret; `tests/test_e2e_fake_bw.py` imports `sshKeyGen` under a minimal environment to check that the interpreter that runs the relock can),
   `<h>` the first 12 hex digits of the SHA-256 of the resolved work-tree path. Else a **detached helper**: `<sys.executable> -c <HELPER_CODE>` started with
   `start_new_session=True`, all three standard streams on `/dev/null`, that sleeps to the end time and then runs `<sys.executable> -m sshKeyGen crypt-lock <absolute work tree>`; its pid is written to
   `<work tree>/.git/genkey-relock.pid` (inside `.git`, never tracked). The command carries no secret and the relock **never passes `--force`**: a tree with uncommitted changes is skipped as `crypt-lock` always does (S10, S13).
@@ -920,6 +920,16 @@ genkey identity list [--email E ...] [--password-fd N ...]
   ```
   (`<N>` is 1 for the first `--email`; `target` omitted with its separator when empty; `crypt store: none` instead of the count when absent); then one line `<uid>.ukey  belongs to another identity` per file no given pair opens (a uid alone, as `genkey where` prints it); with no `--email` at all, only those lines and `give --email E to see what a file holds`. A pair that opens nothing prints `identity <N>: no UniversalKey opens with this e-mail and master password` (rank, no e-mail) and the exit status is 1 after everything else is printed. `IdentityView` still carries `email` and `uid` as data for a Python caller; the **command** never prints both. It writes no file, no `.bak`, runs no program, and prints no key bytes, fingerprint or path.
 - **Texts shared with the 1.4.0 commands that stay as they were:** the tool refusals' first sentences, `bw failed: ...` (the only wallet text ever shown), and the `where` footer.
+
+**How this is validated, and the limit (documented assumption, owner 2026-12-22).** No test, and no step of any plan, depends on a person
+running a command by hand, on a real vault, on a real systemd timer or on another server. The wallet is tested against **our own
+fictitious Bitwarden**, `tests/fakes/bw` (a real executable on `PATH`, plain and snap modes, a locked state, `--raw` on stdout, a vault in a
+JSON file of the test's temporary folder), through `tests/test_e2e_fake_bw.py`: a backup and its restore into a fresh `HOME` for two identities, newest,
+`--at` and `--item`, a locked vault, `crypt-add --from-wallet` with a **real git-crypt in a temporary repository**, `crypt-run`'s exit codes and relock, a
+second temporary `HOME` standing for another host, S15, and an import under a minimal environment. The relock scheduler is faked by an
+autouse guard in `tests/conftest.py`, so no test starts a real timer. **The fake encodes our understanding of two behaviours of the real `bw`:
+`get attachment --raw` writes the file to stdout, and `get attachment --output` can write only under `~/snap/bw/common/` for a snap. It is validated against a fake `bw`, not
+against the real tool**; if the real tool differs, the fix is a patch and a changed fake.
 
 **Later patches, not in 2.1.0 (decided 2026-12-22):** a typed flag on `GitCryptError` (for example `stdin_unsupported`) in place of `secret.py`'s match on the words `stdin` and `standard input` to choose the tmpfs fallback; a direct import, with no `try/except ImportError`, for the wallet names in `__init__.py`; `local-memory-clean-up` removing a leftover archive file (D10, a flag); a command that recalls which other e-mails an owner uses, protected by the master password (belongs to GitIdentities, needs the owner's design: S15 forbids printing an e-mail beside a uid).
 
