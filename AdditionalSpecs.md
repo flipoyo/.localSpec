@@ -1348,6 +1348,9 @@ their contents. `initialise` and `pull` only warn about drift, while the
 explicit `cgitsync env check` command returns non-zero for missing or older
 requirements and never installs anything.
 
+A top-level `local_var = { NAME = "relative/default" }` table declares install-local variables, and a non-root `relative_path` may start with
+`$NAME/` (`$DATA` is built in): the template is kept as written, and *Local variables (LocalVariables)* L1 is the contract, word for word.
+
 `tree/cgs_format.py` is the unique, bidirectional `.cgs` boundary. Its parse,
 normalize, validate, tree-projection, minimize, and serialize paths are offline
 and deterministic. `GitTree.to_cgs()` is only a delegation point. Serializing
@@ -1375,6 +1378,9 @@ not required.
   `relative_path` (POSIX, `.` for the root) compared as UTF-8 bytes, which
   must be unique within a State; non-root entries must include
   `parent_absolute_path`.
+- A tree with variables adds one optional top-level table `[local_variables]` (names and `.cgs` defaults, never an install's value), outside
+  every hash and with the schema still `1.5`; a tree without them writes none (*Local variables (LocalVariables)* L5). A `repo_state`'s
+  `relative_path` is the template, so a State's hash is the same on every host.
 - READY/FALLBACK_READY repositories must include `commit_sha`; every repo state
   must include at least one resolved/current/target ref name.
 
@@ -2313,6 +2319,255 @@ A lane never raises a baseline: it reports the measured number.
 
 The ticket's PD6 names `mount_guard.py` and `gts_document.py`: neither has a baseline to raise. `orchestre/client.py`, `restart.py`, `branch.py`,
 `preflight.py` and `git_runner.py` are untouched, so none is raised.
+
+## Local variables (LocalVariables)
+
+*Frozen 2026-12-22 by the orchestrator, wave F0, before any lane starts. Ticket
+`HT-BETA_1-1_DEV3_LocalVariables_DevPlanTicket`. A lane that needs one of these changed stops and reports; it never edits this section.
+The owner's answers: D1 (a) mount, then `CGS<NAME>`, then the `.cgs` default, then `"."` for `DATA` only; D2 (a) a value is relative to
+CGSHOME, an absolute value is refused; D3 (a) a reference only as the first segment of a non-root `relative_path`; D4 (a) `mount NAME=PATH`
+after a clone writes the value, names every repository whose place moved and moves nothing; D5 `mount` is in the Minimalist tier of `--help`;
+D6 (a) a new optional `.gts` table, schema `1.5` unchanged, byte for byte for a tree without variables; D7 all new code in
+`tree/local_variables.py`, no ceiling raised; D8 (a) only the dev recipe declares `$DATA` entries, nothing is coded for two trees on one `DATA`.*
+
+In this section `NAME` is a placeholder for a variable's name (`DATA` is the one built in); `$NAME` and `${NAME}` are its two spellings.
+
+### L0. The rule in one paragraph
+
+A `.cgs` may place a repository below a variable: `relative_path = "$DATA/ht-synthcase-1/gis"`. The `.cgs` and the State keep the template as
+written, so one recipe and one State (one hash) serve every host; only the install that holds the clone knows where `$DATA` lands, and it
+learns it from its own `mount`, its environment or the recipe's default. A place is `CGSHOME / value / rest`; a variable is the only way a
+place leaves CGSHOME. `LocalVariables` is the one class that reads a value, and `tree/local_variables.py` the one module that holds the code
+of the feature: the other files take a call to it and nothing else.
+
+### L1. The `.cgs` authoring contract (lane PARSE)
+
+```toml
+local_var = { DATA = "../../data/twin" }       # a top-level table, before the first [table] header, as `project` is
+
+repos = [
+    { repository = "gitlab:cawaqs/gtest/testcase-coupled-data-gis", relative_path = "$DATA/ht-synthcase-1/gis", private = true },
+]
+```
+
+| Item | Rule |
+|---|---|
+| the table | `local_var`, optional, top level. A key is a name, a value its default. An unknown top-level key is still not a refusal; `local_var` is now a known one. |
+| a name | `^[A-Z][A-Z0-9_]*$`. `HOME` and `PATH` are refused by name (`CGSHOME` and `CGSPATH` exist). |
+| a default | a string, a path **relative to CGSHOME**, written with `/`. Refused, naming the entry: a `$`, an absolute path (leading `/`, a drive letter, `~`), an empty string. `..` is allowed: it is how a place leaves the root. |
+| `DATA` | built in. A `.cgs` may write `$DATA` without declaring it, and the default is then `"."`. Every other name must be declared, with a default. |
+| a reference | `$NAME` or `${NAME}`, as the **first segment** of a non-root `relative_path`, followed by `/` and a rest (`$DATA` alone is refused: it would place a repository on the variable's own folder). |
+| refused | an undeclared name; a reference in any other segment, in the root entry (`.`), in `data.service.path` or in any other key; a malformed reference (`$`, `${`, `${NAME`); a variable inside a variable. `CgsDocument.validate` names the entry. |
+| a nested `.cgs` | variables belong to the install's own `.cgs`. A nested `.cgs` that declares `local_var` or writes a `$` in a `relative_path` is refused by name at discovery (`tree/discovery.py` calls `CgsDocument.local_variable_problems`). |
+| the round trip | `to_authoring_dict` and `to_toml` keep `local_var` and every `$NAME/...` as written (the existing pass-through of an unknown top-level key already does it). A value of source 1 or 2 never enters a `.cgs` that cgitsync writes. |
+
+**`CgsDocument.local_variables -> dict[str, str]`** (a property, lane PARSE): the declared names and defaults, in the document's order, with
+`DATA` **added as `"."` when no `local_var` declares it and any entry references `$DATA`**; `{}` when the document has no `local_var` and no
+`$` in a `relative_path`. It is what `LocalVariables.from_document` and the `.gts` table read, and the only reader of the `local_var` key.
+**`repos[i]["relative_path"]` keeps the template**, in the normalized and the canonical document alike; the normalization that turns a
+`relative_path` into a POSIX path leaves the `$` of the first segment alone, and no code outside `LocalVariables` ever replaces it.
+`CgsDocument.local_variable_problems(self) -> list[str]` is what `validate` and discovery both call; it delegates to
+`LocalVariables.problems`'s pure helpers and holds no rule of its own (D7: the rules live in `local_variables.py`).
+
+### L2. The class and its file (lane LV; every other lane codes against this stub)
+
+`tree/local_variables.py`, Ring 0 (pure: no Git, no subprocess; the file functions are the only I/O and take a `Path`). One major class,
+two value classes, `__all__` lists them and `parse_assignment`:
+
+```python
+@dataclass(frozen=True, slots=True)
+class VariableRow:
+    name: str
+    value: str                                   # the winning value, relative to CGSHOME, as written
+    source: Literal["mount", "env", "cgs", "default"]
+    place: Path                                  # CGSHOME / value, normalized (resolve())
+
+@dataclass(frozen=True, slots=True)
+class MovedPlace:
+    repo_id: str
+    template: str                                # "$DATA/ht-synthcase-1/gis"
+    old: Path
+    new: Path
+
+@dataclass(frozen=True, slots=True)
+class MountReport:
+    rows: tuple[VariableRow, ...]                # every variable after the call, in declaration order
+    written: tuple[str, ...]                     # the names this call gave a new value
+    unchanged: tuple[str, ...]                   # the names whose mounted value was already the one given
+    moved: tuple[MovedPlace, ...]                # every template entry whose clone sits at its old place; nothing was moved
+    file: Path                                   # CGSHOME / ".cgitsync" / "local-variables.toml"
+
+class LocalVariables:
+    FILE_NAME: ClassVar[str] = "local-variables.toml"          # under CGSHOME / ".cgitsync"
+    RESERVED: ClassVar[frozenset[str]] = frozenset({"HOME", "PATH"})
+    @classmethod
+    def from_document(cls, document: CgsDocument, cgshome: Path, environ: Mapping[str, str]) -> LocalVariables: ...
+    def value(self, name: str) -> str                          # the winning value, L3
+    def source(self, name: str) -> Literal["mount", "env", "cgs", "default"]
+    def resolve(self, relative_path: str) -> Path              # CGSHOME / value / rest, resolve()d; a path with no `$` is returned as CGSHOME / relative_path
+    def is_outside(self, relative_path: str) -> bool           # the resolved place is not inside CGSHOME
+    def with_mounted(self, name: str, value: str) -> LocalVariables   # a copy with source 1 set; refuses what `problems` refuses
+    def problems(self) -> list[str]                            # undeclared, bad name, bad value: one sentence each, naming the name
+    def rows(self) -> tuple[VariableRow, ...]
+    def moved(self, previous: LocalVariables, templates: Mapping[str, str]) -> tuple[MovedPlace, ...]   # repo_id -> template; pure, no existence test
+    def to_file(self, path: Path) -> None                      # the mounted values, [values], mode 0600, atomic replace
+    @classmethod
+    def from_file(cls, path: Path) -> dict[str, str]           # {} when the file is absent; a malformed file is refused by name
+    @staticmethod
+    def has_reference(relative_path: str) -> bool              # the first segment holds a `$`
+    @staticmethod
+    def template_name(relative_path: str) -> str | None        # "DATA" for "$DATA/x" and "${DATA}/x"; None when there is no reference
+
+def parse_assignment(text: str) -> tuple[str, str]
+```
+
+- **The environment is read in one place**, `from_document`, from the *environ* it is given (the caller passes `os.environ`, a test passes a
+  dict). Nothing else in the package reads `CGS<NAME>`. An empty `CGS<NAME>` is not a value and is skipped.
+- **`parse_assignment("NAME=PATH") -> (name, value)`** splits at the **first** `=`; the name is checked against the name rule of L1, the value
+  against its value rule; it raises `ConfigValidationError` with the sentence the CLI prints (`"NAME=PATH expected, got 'x'"`,
+  `"'name' is not a variable name: capitals, digits and _ only"`, `"DATA must be relative to CGSHOME, got '/data/twin'"`). It does not read a
+  document: whether the name is declared is `LocalVariables.problems`'s. `mount` and `bootstrap` and `initialise` call this one function.
+  A trailing `/` of the value is dropped; the value is otherwise kept as written.
+- **The file** `CGSHOME/.cgitsync/local-variables.toml` holds one table and nothing else:
+
+```toml
+[values]
+DATA = "../../data/twin"
+```
+
+  mode `0600`, listed in the `.gitignore` the install writes for `.cgitsync/` (the existing `.cgitsync/` line already covers it; no new line),
+  never in a `.gts`, a State, a memory record, a ledger entry or a push. It holds only source 1; `to_file` of an empty mapping removes the file.
+  The `.cgitsync/` directory of a standalone install is created by the install; `to_file` creates it when it is missing.
+
+### L3. The value, per install
+
+For each name, the first source that exists wins (D1):
+
+| # | Source | `LocalVariables.source` | Where it lives |
+|---|---|---|---|
+| 1 | `cgitsync mount NAME=PATH` (and `bootstrap`/`initialise ... NAME=PATH`) | `"mount"` | `.cgitsync/local-variables.toml` of this install |
+| 2 | the environment value `CGS<NAME>` (`CGSDATA` for `DATA`) | `"env"` | the caller's environment |
+| 3 | the `.cgs` default | `"cgs"` | `local_var` of the root `.cgs` |
+| 4 | `"."` | `"default"` | built in, `DATA` only |
+
+A name that is neither declared nor `DATA` has no value: `value` raises `ConfigValidationError` naming it. A place is
+`(CGSHOME / value / rest).resolve()`. **Outside the root**: a resolved place may leave CGSHOME **only through a variable**; a literal `..`
+in a `relative_path` that climbs out of the root is refused by `validate` (new, it was silent), and so is a `rest` that climbs out of the
+variable's place. `.cgitsync` and the root stay below CGSHOME: a variable cannot place them (D3).
+
+### L4. What the tree and the State do (lane TREE)
+
+| Where | Rule |
+|---|---|
+| `registry.py` `from_cgs_document` and `tree/discovery.py` | `absolute_path` of an entry whose `relative_path` has a reference is `LocalVariables.resolve(template)`; the entry's `relative_path` stays the template; its `repo_id` is built from the template (`make_repo_id`), so it is the same on every host. The tree carries one `LocalVariables` (`WorkingGitTree.local_variables`, `None` for a tree with no variables), set once when the tree is built. |
+| a nested repository under a `$DATA/x` entry | its `relative_path` is relative to its parent as today; its place follows its parent's. Nothing about it changes. |
+| restore (`from_gts_document`) | an entry whose recorded `relative_path` has a reference is placed by `resolve` with the **restoring install's own value**; the `absolute_path` the `.gts` records for it is information, ignored on load. Children are placed from the resolved parent, never from a recorded path. |
+| `WorkingGitTree.local_variable_entries()` | `{repo_id: template}` for every entry whose `relative_path` has a reference (hook in `git_tree.py`, one method). `LocalVariables.moved` and `MountReport.moved` read it. |
+| `.gitignore` sync (`orchestre/gitignore_sync.py`) | writes no line for an entry whose resolved place is outside its parent's work tree. |
+| `MountGuard.clash` and the stray-repository guard | check the entry's own resolved place, as for any mount. |
+| a destructive command (`clean`, `release load`) | names the resolved place outside the root before it acts, and asks. |
+| D8 | only the dev recipe declares `$DATA` entries: `validate` says nothing of a recipe that has none, and no code adopts a clone another tree holds. |
+
+### L5. What a `.gts` records (D6; lane TREE)
+
+| Item | Value |
+|---|---|
+| the key | a new top-level table **`[local_variables]`**, one key per declared name, its value the `.cgs` default: `DATA = "../../data/twin"` (`DATA = "."` when it is built in and referenced). Names in the document's order. |
+| when | written by `RegistryTranslator.to_gts_document` **only when `registry.local_variables` is set** (the `.cgs` declares `local_var`, or an entry references `$DATA`); **absent otherwise**, so a tree without variables writes the same `.gts` byte for byte as 9.6.0 |
+| the hash | **not hashed**: `GtsDocument._state_payload` and `GtsDocument.repo_leaf` are untouched (the payload names `project`, `tree_state`, `gittree_root` and `freeze_manifest` only), so no State hash of any snapshot moves, and a State frozen with `DATA = A` and one with `DATA = B` have the same hash (row 4). Each `repo_state.relative_path` is the template, which `repo_leaf` hashes as it is today. |
+| the value of source 1 and 2 | never recorded. `[local_variables]` holds the recipe's defaults, never an install's value |
+| the schema | **`SnapshotSchema.CURRENT = "1.5"` unchanged**; `document.schema_version` is untouched. A build without this feature reads the `.gts` and ignores the table (a `GtsDocument` keeps unknown top-level tables), and places a `$DATA/x` entry as a literal folder: that is the cost of D6 (a), and why the table is the only record |
+| the loader | `RegistryTranslator.from_gts_document` sets `registry.local_variables` from the table (`{}` -> `None`); a `.gts` with no table loads unchanged |
+| `status`, `view-tree`, `--json` | print the template and, beside it, the resolved place (`place=...`), only for an entry whose `relative_path` has a reference; every other line is as in 9.6.0 |
+
+### L6. The command (lane CLI)
+
+```
+cgitsync mount                                   list each variable
+cgitsync mount NAME=PATH [NAME=PATH ...]         set each for this install
+cgitsync bootstrap SOURCE [NAME] NAME=PATH ...   hold the value for the whole install, write it after the root is in place
+cgitsync initialise SOURCE NAME=PATH ...         the same, nested
+```
+
+- `mount` is a plain word and `NAME=PATH` a positional argument (`DevSpecs.md` *CLI Grammar*): `mount` has no subcommand and no option. It is in the
+  **Minimalist** tier of `cgitsync --help`: `cli/help_format.py` adds `**mount_command.COMMANDS` to the Minimalist group, as it does for
+  `version_command.COMMANDS` (**`cli/help_format.py` is therefore a CLI lane file**).
+- It mirrors one client method, defined next. The CLI parses each `NAME=PATH` with `parse_assignment`, builds `dict[str, str]` and prints what the
+  client returns; it holds no rule of its own and imports no `tree/` class but `parse_assignment`.
+- **`bootstrap` and `initialise` take trailing `NAME=PATH` arguments** (`nargs="*"`, a word holding `=` and no `/` before it is an assignment;
+  `bootstrap`'s optional `NAME` positional is the project name, which holds no `=`). They are validated before anything is cloned and held in memory
+  for the whole run, so every `$NAME` entry resolves with them; **written to the file once the root is in place** and before the first `$NAME` entry is
+  cloned (the root may be cloned into CGSHOME itself, so the file cannot exist earlier). They are source 1 from then on.
+- `mount` writes nothing but `.cgitsync/local-variables.toml`; it changes no `.cgs`, no `.gts`, no repository.
+
+**`ComplexGitSyncClient.mount_variables(assignments: dict[str, str]) -> MountReport`** (lane CLI; `{}` lists, writes nothing):
+
+1. Load the document and tree as `status` does (the root `.cgs` named by the `.gts` or the install). No document: refuse by name, `no .cgs found: run mount in an installed tree`.
+2. Each name must be declared or be `DATA`; otherwise refuse before anything is written: `unknown variable NAME: this install's .cgs declares D1, D2` (`declares no variable` when none).
+3. For each assignment whose value differs from the mounted one: `with_mounted`, then `to_file`. `written` holds those names, `unchanged` the others.
+4. `moved` is `new.moved(previous, tree.local_variable_entries())` **filtered by the client to the places that hold a clone at `old`** (a `.git` there); nothing is moved, created or deleted.
+5. Return the `MountReport`. A raised error leaves the file as it was.
+
+**The lines printed, word for word** (`cli/mount_command.py` prints; the client returns the data only). `NAME`, `VALUE`, `SRC`, `PLACE` are the
+fields of a `VariableRow`; `TEMPLATE`, `OLD`, `NEW` those of a `MovedPlace`; the separator is two spaces:
+
+```
+no argument, one line per variable, declaration order:      NAME=VALUE  source=SRC  place=PLACE
+
+per name in report.written, argument order:                 mounted NAME=VALUE
+per name in report.unchanged, argument order:               NAME=VALUE is already mounted
+per entry in report.moved:                                  place changed: TEMPLATE  OLD -> NEW
+when report.moved is not empty, once, after those lines:    nothing was moved: move each repository by hand to its new place, or mount the old value again
+when something was written and report.moved is empty:      no cloned repository changes place
+```
+
+Exit code 0 on success; a refusal exits as every `ConfigValidationError` does today (`cli/exit_codes.py`).
+
+### L7. The Minimalism map's row (the ring interface it lands on)
+
+| New surface | Ring interface | Verdict |
+|---|---|---|
+| `cgitsync mount` (and `NAME=PATH` of `bootstrap` and `initialise`) | `.cgs` is the API of USER (ring 3 to 4), and `local_var` its one declaration; the value is the install's own (ring 3), written to a file the State never sees | stays: executing, needed to run standalone (autonomous rule); no provider call, no hash |
+| `ComplexGitSyncClient.mount_variables` | the client is the gate of GitTree; it only reads and writes one install-local file | stays: the one mirror of `mount` |
+| `LocalVariables`, `parse_assignment` | Ring 0, `tree/local_variables.py`; imports no Git, hashes nothing (no `MerkleRoot` use) | stays |
+| the `.gts` table `[local_variables]` | `.gts` is the API of DEV (ring 2 to 3); a record of the recipe's defaults, outside every hash | stays |
+
+### L8. Lanes, files and the ceilings (what F0 found in `src/`)
+
+Lane files, as frozen (the ticket's list, corrected where F0 found the code elsewhere):
+
+| Lane | Owns |
+|---|---|
+| LV | new `tree/local_variables.py`, new `tests/unit/test_local_variables.py` |
+| PARSE | `tree/cgs_format.py`, `tree/discovery.py` (the nested-`.cgs` refusal, one call), new `tests/unit/test_local_var_format.py` |
+| TREE | `tree/git_tree.py`, `tree/registry.py` (the entry's place, the `.gts` table, the loader; **added to the ticket's list**), `tree/gts_document.py` (only if a `validate` hook proves necessary: the table needs none), `tree/mount_guard.py`, `orchestre/gitignore_sync.py`, `orchestre/installer.py`, `tests/unit/test_gts_document.py`, `tests/unit/test_mount_guard.py`, new `tests/unit/test_local_var_tree.py`, one new test under `tests/integration/` |
+| CLI | new `cli/mount_command.py`, `cli/__init__.py`, `cli/help_format.py` (**added**), `cli/help_text.py`, `cli/minimalist.py`, `cli/cgshome_guard.py` (**added**: `mount` joins `WRITING_COMMANDS`), `orchestre/client.py` (`mount_variables` only), new `tests/unit/test_mount_command.py`, `tests/unit/test_cli_grammar.py` |
+| DOC | `README.md` (a paragraph on `$DATA` and where `--help` shows `mount`; **no command row**, `README.md` holds no command table), `tutorials/09_local_variables.md` (new), `tutorials/README.md` (its index row) |
+
+**The tutorial is `tutorials/09_local_variables.md`**, titled *Tutorial 9: one recipe, a data folder of each install*.
+
+**Ceilings, measured 2026-12-22** (`pixi run check-ceilings`, equal to `scripts/ceiling_baseline.json`, so **no headroom**): `orchestre/client.py` 1447,
+`orchestre/installer.py` 761, `cli/minimalist.py` 437, `cli/__init__.py` 99, `tree/gts_document.py` 382, `tree/registry.py` 489 and
+`orchestre/gitignore_sync.py` 171 LOC are all at their baseline; `tree/cgs_format.py` has 4 LOC, `tree/git_tree.py` 12 and `cli/help_text.py` 2.
+D7 raises no ceiling, so a lane puts every new line it can in `tree/local_variables.py`, `cli/mount_command.py` (new) and a new test, and leaves
+the shared files a call each. A lane that cannot stop under its baseline **stops and reports** to the orchestrator, which asks the owner for that
+one raise at Gate A; it never raises one itself (`scripts/ceiling_baseline.json` belongs to no lane).
+
+### L9. Guards that stand aside, and the limits (found at the round-2 quote, owner-accepted)
+
+- **The "not under its parent path" guard is skipped for any entry below a variable**, a nested child of a variable entry included
+  (`client._clone_registry_entry` and `RestartOperation` test `tree.local_template(entry) is None` first). A child of `$DATA/CGSil2` that its
+  nested `.cgs` writes as `../CGSih1` shows in `status` as the template `$DATA/CGSil2/../CGSih1`, placed beside its parent: that is the nested
+  file's own text, kept as written, not a defect.
+- **`pull --force` loads its source twice**: the confirmation must precede the reset, and avoiding the second load needs a hook in `tree_commands.py`.
+- **`release load` in place confirms against the current tree's outside places**, not the release's own (its registry is built inside
+  `load_release`); the two agree while the release comes from the same recipe.
+- **`bootstrap` asks nothing**: it builds a new workspace; `CloneGuard` still refuses a destination that holds unpushed work, and a clean clone
+  already at an outside place is cloned again.
+- **`mount` lists the entries whose own `relative_path` holds the variable** (`local_variable_entries`); a child that moves with its parent
+  (the nested `CGSih1` above) is not named in `place changed`.
+- **The environment value is read at every command**: a tree installed with `CGSDATA=...` needs it exported again, or a value mounted, for
+  `status` to find the places.
 
 ## Dead branches (BranchProtection M5)
 
