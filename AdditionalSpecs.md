@@ -1048,8 +1048,23 @@ KeyGen.add_ssh_config(..., *, server="", user="", repo="", address="", port=None
 With `level`, a key name is `id_ed25519_<server>_<host>_<label>[_<profile>]` (the host part is omitted when no `--host`); `level` needs a
 `server`: `--level goes with --server only`; a host or profile equal to the label: `the host or profile <word> is the same word as the level: choose another`.
 The alias is `config_host` = `<server>-<label>`; the block is the server block of today with `Host <server>-<label>`, `HostName` the address or the
-server, `User` from `--user`, `IdentityFile` the key and `IdentitiesOnly yes`; the test line is `ssh <server>-<label>`; `registration_message` adds
-`This key is for label <label> of <server>: give it to the account meant for that label.` The role of the key in the UniversalKey is the profile, unchanged.
+server, `User` from `--user`, `IdentityFile` the key and `IdentitiesOnly yes`; the test line is `ssh <server>-<label>`; `registration_message` with a label is exactly (no `user@`: the block carries `HostName` and `User`, so the alias is what resolves):
+
+```
+Your public key:
+
+<public line>
+
+Add it to ~/.ssh/authorized_keys on <server>, e.g. with  ssh-copy-id -o PubkeyAuthentication=no -i <public key path> <server>-<label>
+This key is for label <label> of <server>: give it to the account meant for that label.
+
+Then test:  ssh <server>-<label>
+```
+
+and without a label it is 2.2.0's (`... <public key path> <user>@<server>`, `Then test:  ssh <user>@<server>`). With `--no-config` the message still names the alias although no block was written: accepted, `--no-config` means the person sets the config.
+
+`check_label` case-folds (`A1` is `a1`; the key name, the alias and the record hold `a1`). Every label refusal (`--level goes with --server only`, a label of the wrong shape, the same-word refusal) is a `KeyGenError` (exit 1), raised at the top of `create` before any prompt, ssh-folder check, UniversalKey write, key file or config; it also applies with `--git-provider` or `--deploy-key`. The same-word comparison with the host or profile is case-insensitive, and the message prints the word as typed. `check_label` and `level_host` are exported from `sshKeyGen`. The label is an opaque word: genkey knows no list of labels, roles or levels. The role of the key in the UniversalKey is the profile, unchanged.
+
 Without `level`, every name, block and message is 1.0.0's byte for byte, except that a new block goes into the marked part (D5): **every command that writes a block (`create`, `export`, `make-universal`)** calls
 `sshconfig` (H2) for every block it writes, level 1 included, and an existing `Host` of the same alias outside the marks is never changed, as §2.1 says.
 
