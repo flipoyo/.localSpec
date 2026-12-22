@@ -18,7 +18,8 @@ public interface. §5 security rules. §6 the boundary with sshKeyGen, atCGS and
 ComplexGitSync. §7 where the details live. §8 the frozen interfaces of ticket
 `AsPackage` (layout, command line, classes, fakes, the files each lane owns), §8.13 the host
 levels and data places of ticket `HostLevels`, and §8.15 the host inventory of ticket
-`HostInventory`.
+`HostInventory`, and §8.16 the access profiles, ACLs and tw-connect of ticket
+`AccessProfiles`.
 
 **Who it is for.** The Dev agent working in `bin/`, `common/`, `lib/`, `os/`, and the
 orchestrator quoting its work.
@@ -219,6 +220,11 @@ def cmd_apply(args: argparse.Namespace) -> int: ...    # same, then engine.apply
 | `asys detect` | `--root PATH` | prints `render_detect(detect_host(...))`, the lines of `bin/sys detect` |
 | `asys plan [GATE.toml]` | `--role NAME` (repeatable), `--root PATH` | prints `render_plan(build_plan(...))`; changes nothing, needs no root; exit 0 |
 | `asys apply [GATE.toml]` | `--role NAME` (repeatable), `--root PATH`, `--yes` | prints the same plan, then runs it through `apply_plan`; needs root |
+| `asys users GATE.toml` | `--root PATH`, `--yes` | profiles, logins, groups, ACLs: prints its plan, asks, applies (§8.16.7) |
+| `asys system GATE.toml` | `--root PATH`, `--yes` | the system roles of the declaration (`base`, `build`, `ssh-harden`) |
+| `asys rebuild host --ref REF` | `--dir PATH`, `--root PATH`, `--yes` | `/opt/adminSys` at `REF`, `pixi install -e py`, root-only rights |
+| `asys rebuild twin ACCOUNT GATE.toml` | `--dev STR`, `--root PATH`, `--yes` | the twin's environment, through `tw-serve` |
+| `asys twin-ready GATE.toml [ACCOUNT]` | `--deep`, `--root PATH` | read-only: ORX, DEVX and USRX readiness; exit 4 when not ready |
 | `asys --help`, `-h` | | usage of the commands above |
 | `asys --version` | | `adminsys.__version__` |
 
@@ -238,7 +244,11 @@ def cmd_apply(args: argparse.Namespace) -> int: ...    # same, then engine.apply
   other role `load_role(name)`; `gate` and `twin-host` without a GATE.toml are a usage
   error. `cmd_plan` exits 3 after printing the plan when it holds a refusal (§8.7).
 - Exit codes: `0` done, `1` error (`AdminSysError`), `2` usage, `3` refused (`NotRootError`,
-  `SafetyRefusal`).
+  `SafetyRefusal`), `4` not ready (`twin-ready` only, §8.16.7).
+- **The four verbs** (AccessProfiles, §8.16.7) select roles as `--role` does and add no engine
+  code; `plan` and `apply` still run every role. For the role `twin-host` the command line passes
+  `twins`, `profiles` and `orx`, for `tw-connect` `twins`; `gate`, `twin-host` and `tw-connect`
+  need a GATE.toml.
 - `apply` without `--yes` shows the plan and asks `[y/N]` on a terminal; with no terminal
   and no `--yes` it refuses (exit 3).
 - `pixi run asys --help` and the installed `asys` print the same, by construction: one
@@ -570,9 +580,10 @@ class SshHarden(Role):  def __init__(self, settings: Mapping[str, str] | None = 
 
 # roles/gate.py, twin_host.py   (wave B, lane J2; each exposes ROLE; signatures amended by §8.13.5)
 class GateRole(Role):     def __init__(self, gate: Gate) -> None: ...        # name "gate"; resources =
-    # ORX.resources(host.os) then TwinHostRole(gate.twins, gate.persons, gate.orx).resources(host),
+    # ORX.resources(host.os), TwinHostRole(gate.twins, gate.profiles, gate.orx).resources(host),
+    # then TwConnectRole(gate.twins) (amended by §8.16.5),
     # so that roles = ["base", "ssh-harden", "gate"] of the GATE file also makes the TWIN places
-class TwinHostRole(Role): def __init__(self, twins: Sequence[Twin], persons: Sequence[Person] = (),
+class TwinHostRole(Role): def __init__(self, twins: Sequence[Twin], profiles: Profiles = Profiles(),
                                         orx: Sequence[str] = ()) -> None: ...  # name "twin-host"
 
 # levels.py and gate/schema.py: amended by ticket HostLevels, frozen in §8.13.3 and §8.13.4
@@ -798,7 +809,9 @@ unchanged.
 roadmap `TowardsHTBS`). Names, signatures and promises, no logic. HTBS's `htbs-dev-beta.cgs`
 is written against §8.13.2, and the four lanes of `HostLevels` (LV, GT, TH, JA) code against
 §8.13.3 to §8.13.5. It amends §8.6 and §8.11 row 24; where they differ, this section wins.
-Owner answers of 2026-12-14 (D1 to D6) are settled in §8.13.7.*
+Owner answers of 2026-12-14 (D1 to D6) are settled in §8.13.7. **Amended by §8.16 on
+2026-12-22**: the levels are host-wide profiles, `[[person]]` is gone, and the places gain ACLs;
+where §8.13.1, §8.13.2, §8.13.4, §8.13.5 and §8.16 differ, §8.16 wins.*
 
 ```mermaid
 graph TD
@@ -820,25 +833,33 @@ the declaration says. `DEV` and `USR` were adminSys's spelling until 0.3.0 and a
 (§8.13.4); no machine level is spelled so in `src/`, `tests/` or a user document. A twin's
 **account** is the Unix account named by `[[twin]] account`; a **login** is a person's.
 
+**Since AccessProfiles (§8.16) the three levels are held for the whole host**, through three
+profiles, each a locked user and a group, and a login is given one level for every twin. A twin's
+groups remain, and their members are derived from the profiles.
+
 | Level | Held by | Unix group | Holds |
 |---|---|---|---|
-| **ORX** | the logins of `[host] orx`, for the whole host | `as-orx`, and the server's administrative group (`wheel` or `sudo`) | runs the host; the twin's pipeline runs as the ORX account |
-| **DEVX** | a login, **for one twin** | `devx-<account>` | develops that twin: reads and writes `/data/twin/<account>` |
-| **USRX** | a login, **for one twin** | `usrx-<account>` | uses that twin: receives its answer in `/home/<login>/twin/<account>`; **never reads `/data`** |
+| **ORX** | the logins of `[host] orx` | `as-orx`, and the server's administrative group (`wheel` or `sudo`) | runs the host; the twin's pipeline runs as the ORX account |
+| **DEVX** | the logins of `[host] devx`, and ORX | `as-devx`; on each twin `devx-<account>` | develops every twin: reads and writes `/data/twin/<account>` |
+| **USRX** | the logins of `[host] usrx`, and DEVX and ORX | `as-usrx`; on each twin `usrx-<account>` | uses every twin: receives its answer in `/home/<login>/twin/<account>`; **never reads `/data`** |
 
-DEVX or USRX on one twin gives nothing on another. A group name is at most 32 characters,
-so an account is at most **27** (32 minus the 5 of `devx-`).
+A group name is at most 32 characters, so an account is at most **27** (32 minus the 5 of
+`devx-`).
 
 #### 8.13.2 The data places, and the rule a twin's `.cgs` follows
 
 | Path | Owner:group, mode | Holds | Who |
 |---|---|---|---|
 | `/var`, `/home` | `root:root`, `0755` | level directories, made by ORX | everyone |
-| `/var/twin/<account>` (`Twin.area` when declared) | `<account>:<account>`, `0750` | the twin's **sensitive** data | the account; never DEVX or USRX |
+| `/var/twin/<account>` (`Twin.area` when declared) | `<account>:<account>`, `0750` + ACL `g:as-orx:r-x` | the twin's **sensitive** data (N2) | the account, and ORX reading; never DEVX or USRX |
 | `/data`, `/data/twin` | `root:root`, `0755`, made with the first twin | parents only | traverse only |
-| `/data/twin/<account>` | `<account>:devx-<account>`, `2770` | **development** data, and the outputs the pipeline publishes (`.bin`) | the account and the twin's DEVX group; **no USRX access**: no mode or ACL names `usrx-<account>` |
+| `/data/twin/<account>` | `<account>:devx-<account>`, `2770` + ACL `as-orx` and `as-devx` `rwx`, access and default | **development** data, and the outputs the pipeline publishes (`.bin`) (N4) | the account, DEVX and ORX; **no USRX access**: no mode or ACL names `usrx-<account>` or `as-usrx` |
 | `/home/<login>`, `/home/<login>/twin` | `<login>:<login>`, `0710`, with ACL `u:<account>:--x` for each twin the person holds | traverse path only, so the account can reach its leaf | the person; each account may traverse |
-| `/home/<login>/twin/<account>` | `<login>:<account>`, `2770` | the twin's **answer** to that person (the HTAS API answer) | the person (owner); the account writes (group) |
+| `/home/<login>/twin/<account>` | `<login>:<account>`, `2770` | the twin's **answer** to that person (the HTAS API answer), for **every** login and **every** twin (§8.16 D3) | the person (owner); the account writes (group) |
+| `/home/<account>` | `<account>:<account>`, `0750` (the ACL mask) + ACL of `as-devx`, `as-usrx` (§8.16.5) | the twin's home, N5: its content to the first level is `rwx` for DEVX and `r-x` for USRX; `.ssh`, `.gnupg` and `.cgs` have **no ACL** (N1) | the account; DEVX writes, USRX reads |
+| `/var/lib/twin-keys/<account>` | `<account>:as-orx`, `2750` | N3, made by the role `tw-connect` | the account; ORX reads |
+| `/home/as-orx`, `/home/as-devx`, `/home/as-usrx` | `<profile>:<profile>`, `0700` | the homes of the profile users (D2) | nobody |
+| `/usr/local/bin/tw-connect`, `/usr/local/lib/tw/tw-serve`, `/etc/sudoers.d/tw-connect` | `root:root`, `0755`, `0755`, `0440` | the connection of a profile to a twin (§8.16.6) | root writes; profiles run |
 | `/home/<account>/.cgs` | `<account>:<account>`, the account's default mode (not forced) | parent of the UniversalKey place; also holds the Operating Spaces the account installs | the account |
 | `/home/<account>/.cgs/.ukey` | `<account>:<account>`, `0700` | an empty folder, the only UniversalKey place (genkey's `~/.cgs/.ukey`; was `/home/<account>/.ukey` until Molo1Takeover) | the account |
 | `/data/twin/<account>/dvc-store/`, `/data/twin/<account>/.dvc-cache/` | inside the `2770` place above | a twin's DVC remote store and cache on a host (Molo1Takeover D3); no shared cache across twins | the account and the twin's DEVX group |
@@ -858,11 +879,14 @@ project such as cawaqs, with the toolchain (gcc, gfortran, make, bison, flex) fr
 never the host's compilers. A GATE's host therefore needs only what the role `base` installs
 (git, pixi). adminSys writes this rule; it never writes the twin's task.
 
+**What a profile runs as.** A profile never gets a shell as an account; it runs `tw-serve`
+through `sudo` as the account and the group `devx-<account>` or `usrx-<account>` (§8.16.6).
+
 **What runs as whom.** The pipeline runs as the twin's account, called by the ORX account. It
 reads `/var/twin/<account>` and `/data/twin/<account>`, writes its outputs to
 `/data/twin/<account>`, and writes the answer of a request into `/home/<login>/twin/<account>`
 of the person who asked. Calling the pipeline as the account (`sudo -iu`) and keys per level
-belong to the plan `GateLevels`, not to adminSys's step 1. adminSys runs as root and makes only
+belong to the plan `GateLevels`, not to adminSys's step 1 (a profile's own entry is §8.16.6). adminSys runs as root and makes only
 what the table lists.
 
 #### 8.13.3 `levels.py` (lane LV)
@@ -903,18 +927,22 @@ name  = "htb1"                       # letters, digits, . _ -
 roles = ["base", "ssh-harden", "gate"]
 
 [host]
-orx = ["alice"]                      # logins; optional, default []
+orx  = ["alice"]                     # logins; optional, default []
+devx = ["bob"]                       # §8.16.3: devx and usrx, a login written once
+usrx = ["carol"]
 
 [[twin]]
 cgs     = "github:org/Twin:twin.cgs"
 account = "htas"                     # 1 to 27 characters
 # area  = "/var/twin/htas"           # optional private area
 
-[[person]]                           # one line per (login, twin)
-login = "bob"
-twin  = "htas"                       # the account of a declared [[twin]]
-level = "DEVX"                       # DEVX or USRX
+# [[person]] is refused since 2026-12-22 (§8.16.3); it was one line per (login, twin)
 ```
+
+*Amended by §8.16.3: the `[[person]]` table, `Person`, `Gate.persons` and the person rules
+below are gone; `[host]` reads `orx`, `devx` and `usrx`, `Gate.profiles` replaces
+`Gate.persons`, and the names starting with `as-` are reserved. The text below is kept as it
+stood for the part that still holds (accounts, areas, `orx`).*
 
 ```python
 # gate/schema.py
@@ -959,6 +987,10 @@ call in this module.
 ` — level …` part of its header when it is `None`.
 
 #### 8.13.5 The roles (lane TH)
+
+*Amended by §8.16.5: `TwinHostRole(twins, profiles, orx)`, the profiles first, the ACLs before
+`GroupMembers`, and `TwConnectRole` after it in `GateRole`. The list below is the order of
+0.6.x and is replaced by §8.16.5.*
 
 ```python
 # resources/group_members.py   (new, TH)
@@ -1043,12 +1075,12 @@ flex on every family; `tests/test_role_build.py` fails when one is dropped.
 
 | # | Decision | Settled as |
 |---|---|---|
-| D1 | How persons are declared | `[[person]]` `login`, `twin`, `level` (DEVX or USRX), one line per `(login, twin)`; ORX in `[host] orx = [logins]` |
+| D1 | How persons are declared (superseded by §8.16, 2026-12-22) | `[[person]]` `login`, `twin`, `level` (DEVX or USRX), one line per `(login, twin)`; ORX in `[host] orx = [logins]` |
 | D2 | Names of the per-twin groups | `devx-<account>` and `usrx-<account>`, no `as-` prefix; the account is at most 27 characters; `as-orx` stays |
 | D3 | `[gate] level` | removed; the declaration always makes the ORX structure and each twin's groups; a file that still has `level` is refused, with the reason |
-| D4 | `/home/<login>/twin` | `asys` makes `/home/<login>/twin/<account>`, `<login>:<account>`, `2770`, for each person holding DEVX or USRX on that twin; nothing else in their home beyond the traverse-only path of §8.13.2 |
-| D5 | The accounts of persons | `asys` makes the account of a listed person if missing: locked (no password is ever set, no key), with its home and its group memberships, in `sudo` or `wheel` only if listed in `orx`. The public key is put by hand later. adminSys never makes or stores a password, a key or a secret |
-| D6 | Revocation | a person removed from the declaration is removed from the twin's groups by a `~` change (`GroupMembers`); the account is kept. A login removed from `orx` stays in `as-orx` and the administrative group until it is removed by hand: the plan only adds there |
+| D4 | `/home/<login>/twin` (amended by §8.16 D3: every login, every twin) | `asys` makes `/home/<login>/twin/<account>`, `<login>:<account>`, `2770`, for each person holding DEVX or USRX on that twin; nothing else in their home beyond the traverse-only path of §8.13.2 |
+| D5 | The accounts of persons (superseded by §8.16, 2026-12-22) | `asys` makes the account of a listed person if missing: locked (no password is ever set, no key), with its home and its group memberships, in `sudo` or `wheel` only if listed in `orx`. The public key is put by hand later. adminSys never makes or stores a password, a key or a secret |
+| D6 | Revocation (superseded by §8.16, 2026-12-22) | a person removed from the declaration is removed from the twin's groups by a `~` change (`GroupMembers`); the account is kept. A login removed from `orx` stays in `as-orx` and the administrative group until it is removed by hand: the plan only adds there |
 
 D4's traverse-only path is how the twin's account reaches the leaf when a home is `0700`: the
 account gets `--x` and nothing else on `/home/<login>` and `/home/<login>/twin`, and the
@@ -1285,3 +1317,424 @@ block (address, port, login), then `ssh molo1`. `$MOLO1` stays the bare address;
 | D2 | The repository | `adminSys-secrets`, same forge and account as adminSys's private repositories; **the owner creates it**, no agent creates or pushes a repository; mounted at `secrets/` as `private/local` |
 | D3 | adminSys's own `secrets/**` rule | kept one release as a guard in `.gitattributes`, then removed |
 | D4 | Where an unlocked clone lives | on the admin's own machine only, never on a host: a host holds its own declaration, handed over by the run, not the addresses of the others |
+
+### 8.16 Access profiles, ACLs and tw-connect
+
+*Frozen: 2026-12-22, by the orchestrator of ticket `AccessProfiles` (its F0). Names, signatures,
+promises and orders, no logic. Five wave-A lanes (PF, RS, TH, TW, CV) code against this section
+and stub each other (§8.16.9). It amends §8.2, §8.6 and §8.13; where they differ, this section
+wins. Owner answers of 2026-12-22 (D1 to D10 and the naming of twins) are settled in §8.16.10.
+The tutorial and the security levels are published as `TUTOS/Groups-logins-ACL.md` and
+`TUTOS/Host-security-levels.md`; they cite this section and repeat none of it.*
+
+```mermaid
+graph TD
+    TOML["GATE.toml<br/>[host] orx · devx · usrx · [[twin]]"] -->|"load_gate"| G["Gate<br/>profiles · orx · twins"]
+    G --> GR["GateRole"]
+    GR --> TH["TwinHostRole(twins, profiles, orx)<br/>profiles, logins, groups, ACLs, members"]
+    GR --> TC["TwConnectRole(twins)<br/>scripts, sudoers, twin-keys"]
+    TH --> TA["TreeAcl · Directory ACLs · GroupMembers"]
+    TC --> FI["File(check_cmd)"]
+    CLI["asys users · system · rebuild · twin-ready"] -->|"roles"| TH
+    CLI --> RD["readiness.twin_ready"]
+```
+
+#### 8.16.1 The model and its rules
+
+Three nested **profiles** are held for the whole host. Linux cannot nest groups, so the nesting
+is a cascade of memberships, derived from one list per login (the highest profile).
+
+| Profile | Cascade | Is also |
+|---|---|---|
+| `as-orx` | the logins of `[host] orx` | a locked user, primary group `as-orx`, member of `as-devx` and `as-usrx` |
+| `as-devx` | the logins of `orx` and `devx` | a locked user, primary group `as-devx`, member of `as-usrx` |
+| `as-usrx` | the logins of `orx`, `devx` and `usrx` | a locked user, primary group `as-usrx` |
+
+A twin has **account** `a`: `ht-$TW-$i` for the generation `$i` of the twin `$TW`, or `ht-$TW`
+for its latest generation (§8.16.6). Its groups:
+
+| Group | Members, and only these | Gives |
+|---|---|---|
+| `a` | the account (its primary group); **no human login, ever** | `/var/twin/a` |
+| `devx-a` | the account `a`, and `profiles.devx` | `/data/twin/a`; `tw-connect` in dev mode |
+| `usrx-a` | `profiles.usrx` | `tw-connect` in usr mode |
+
+The rules, each a test of its lane:
+
+1. **Profiles are locked.** A profile user has no password and no key, and its shell is
+   `/usr/sbin/nologin`; nobody logs in as a profile. asys never sets a password.
+2. **No human login in a twin's own group** `a`: no `GroupMembers` of `a` is ever listed.
+3. **No group write on a home.** `/home/<account>` and `/home/<login>` are never group-writable,
+   and an ACL mask never makes them so (sshd StrictModes). A test reads every mode and ACL the
+   role plans.
+4. **No ACL on `.ssh`, `.gnupg` or `.cgs`** of a twin's home. They are excluded from `TreeAcl`,
+   and a plan that finds an ACL on one removes it (`setfacl -R -b`).
+5. **ACLs before removals.** In the order of §8.16.5 every resource that sets an ACL or a mode is
+   listed before every `GroupMembers`.
+6. **A profile reaches a twin only through `tw-serve`**, run through
+   `/etc/sudoers.d/tw-connect` (§8.16.6). No profile gets a shell as an account, and no rule gives
+   `ALL`.
+7. **`as-` is reserved**, as login and as account (§8.16.3).
+8. **`[[person]]` is refused**, with its reason (§8.16.3).
+9. **USRX never reads `/data`**: no mode or ACL of `/data/twin/a` names `as-usrx` or `usrx-a`.
+10. **D3**: every login gets `/home/<login>/twin/<account>` for every twin of the host.
+
+#### 8.16.2 The security levels
+
+N0 to N7, cited by `TUTOS/Host-security-levels.md`. The model (§8.16.1) only touches N1 to N6.
+
+| Level | Is | Places | In this section |
+|---|---|---|---|
+| N0 system | root's | `/etc`, `/etc/sudoers.d`, `/usr/local/bin`, `/usr/local/lib/tw` | the scripts and the sudoers rule, `root:root` |
+| N1 twin secrets | the account's | `/home/<account>/.ssh`, `.gnupg`, `.cgs` | `0700`, never an ACL |
+| N2 twin sensitive data | the account; ORX reads | `/var/twin/<account>` | `0750` + `g:as-orx:r-x` |
+| N3 twin keys | the account; ORX reads | `/var/lib/twin-keys/<account>` | `2750`, group `as-orx` |
+| N4 twin development data | the account, DEVX, ORX | `/data/twin/<account>` | `2770` + ACL of `as-orx` and `as-devx`; **never `as-usrx`** |
+| N5 twin home | the account; DEVX writes, USRX reads | `/home/<account>` | `0750` (the ACL mask) + ACL, §8.16.5 |
+| N6 logins and profiles | the login | `/home/<login>`, `/home/as-*` | `0710` + `u:<account>:--x` for a login (it is `0700` in effect: its group is the login's own); `0700` for `as-*` (D2) |
+| N7 public | all | `/tmp` | not made by asys |
+
+The hardening the security map proposes (D8) is documented as proposed and not made by asys.
+
+#### 8.16.3 The declaration and `gate/schema.py` (lane PF)
+
+```toml
+[host]
+orx  = ["alice"]        # logins; optional, default []
+devx = ["bob"]
+usrx = ["carol"]
+```
+
+```python
+# gate/schema.py   (Person and PERSON_LEVELS are removed)
+PROFILE_NAMES = ("as-orx", "as-devx", "as-usrx")
+RESERVED_PREFIX = "as-"                      # D7; devx- and usrx- stay reserved too
+RESERVED_PREFIXES = ("as-", "devx-", "usrx-")
+PERSON_REFUSAL: str                          # the text below, one constant
+def is_reserved(name: str) -> bool: ...      # startswith any of RESERVED_PREFIXES
+
+@dataclass(frozen=True)
+class Profiles:
+    orx: tuple[str, ...] = ()                # the cascade, already resolved:
+    devx: tuple[str, ...] = ()               #   orx  = declared orx
+    usrx: tuple[str, ...] = ()               #   devx = orx + declared devx
+    #                                        #   usrx = orx + declared devx + declared usrx
+    #                                        # declaration order within a list, orx first, no repeat
+    @classmethod
+    def from_declared(cls, orx, devx, usrx) -> "Profiles": ...   # applies the cascade
+    @property
+    def logins(self) -> tuple[str, ...]: ... # = usrx: every login of the host, once
+
+@dataclass(frozen=True)
+class Gate:
+    name: str
+    orx: tuple[str, ...] = ()                # = profiles.orx, kept for the sudo group
+    roles: tuple[str, ...] = ()
+    twins: tuple[Twin, ...] = ()
+    profiles: Profiles = Profiles()          # replaces `persons`
+```
+
+Rules, each a `GateError` that names the key:
+
+- **Keys.** Top-level tables are `gate`, `host`, `twin`; `[host]` keys are `orx`, `devx`, `usrx`
+  (each a list of distinct logins of the form `^[a-z_][a-z0-9_-]{0,31}$`).
+- **A login is written once**, in its highest profile: a login in two lists is an error naming
+  both keys.
+- **Reserved (D7).** A login or an account starting with `as-`, `devx-` or `usrx-` is refused,
+  and the message says why: an `as-` name is a profile, `devx-` and `usrx-` are per-twin groups.
+  A login is never the account of a declared twin. The account rules of §8.13.4 stay (1 to 27
+  characters); the account **need not** match `ht-$TW(-$i)`: only `tw-connect` resolves that form.
+- **`[[person]]` is refused**, before the unknown-key check, with this text
+  (`PERSON_REFUSAL`): *person: [[person]] is no longer accepted: a profile is held for the
+  whole host, not per twin, so a login in devx is DEVX on every twin. Write each login once in
+  [host] orx, devx or usrx, in its highest profile*.
+- **`[gate] level` is refused** as before; its text now ends *write each login in [host] orx,
+  devx or usrx*.
+
+`levels.py` (lane PF) gains `profile_group(level: str) -> str` (`"ORX"` to `"as-orx"`, `"DEVX"`
+to `"as-devx"`, `"USRX"` to `"as-usrx"`; `ValueError` otherwise); `ORX`, `DEVX`, `USRX`,
+`twin_group`, `get_level` and `Level.per_twin` are unchanged. A test pins that `profile_group`
+and `PROFILE_NAMES` agree.
+
+#### 8.16.4 The resources (lane RS, and `User` by lane TH)
+
+```python
+# resources/tree_acl.py   (new, RS)
+@dataclass(frozen=True)
+class TreeAcl(Resource):
+    path: str                                    # absolute directory
+    entries: tuple[AclEntry, ...] = ()           # access entries, default=False; ValueError otherwise
+    default_entries: tuple[AclEntry, ...] = ()   # default ACL, entries with default=True; ValueError otherwise
+    exclude: tuple[str, ...] = ()                # names of first-level entries
+    depth: int | None = 1                        # 1 = first level (D9); None = the whole tree; ValueError for 0 or below
+    kind: ClassVar[str] = "tree-acl"
+    # describe(): f"tree-acl {path}"
+```
+
+- `TreeAcl` is for **the content** of `path`: it never changes `path`'s own owner, mode or ACL
+  (a `Directory` does). `perms` are lowercase as `AclEntry` has them.
+- **Check.** Reads with `fs.listdir` and, per entry, exactly `getfacl -P -p -c <path>` (this
+  option order is frozen: tests of other lanes key their fake answers on it). Every non-excluded entry to `depth`
+  must carry `entries` (access) and, when it is a directory, `default_entries`. For a
+  non-directory the `x` bit is not compared. An excluded first-level entry that carries any
+  extended entry is planned for removal.
+- **Plan.** One `~` Change per entry out of order, never one per file; `=` otherwise (and when
+  `path` is absent: `=` with detail `absent`, nothing to do). **Apply forms**, recursive on an
+  entry whatever `depth` reads: `setfacl -R -P -m <specs> <entry>`, `setfacl -R -P -d -m <specs>
+  <entry>` (directories), and `setfacl -R -P -b <excluded entry>`; each `x` of a spec is written
+  `X` so that a file is never made executable. The specs of a `-d` command carry **no `d:`
+  prefix**: the option makes them default entries, and `default_entries` hold `default=True`
+  entries only to be told apart in the check.
+- **Symbolic links are never followed.** A symbolic link at the first level, or below it,
+  is skipped by the check and never planned (it is not a directory, and not an excluded entry
+  to clear); every `setfacl -R` and every `getfacl` of this resource carries `-P`. Otherwise a
+  link made in a twin's home would give `as-devx` or `as-usrx` an ACL on a file of root's.
+
+```python
+# resources/file.py   (new, RS)
+@dataclass(frozen=True)
+class File(Resource):
+    path: str                                    # absolute; its directory must exist (listed before)
+    content: str                                 # text; ValueError on a NUL
+    owner: str = "root"
+    group: str = "root"
+    mode: str = "0644"                           # octal, as Directory's
+    check_cmd: str = ""                          # "{path}" is replaced by the temporary copy
+    kind: ClassVar[str] = "file"
+    # describe(): f"file {path}"
+```
+
+- Satisfied when content, owner, group and mode all match. `+` when absent, `~` otherwise. The
+  command writes `content` to a temporary file (`mktemp`), runs `check_cmd` on it, and only when
+  it succeeds installs it with `install -o -g -m`; the temporary file is removed in every case.
+  **A failing check never touches the real file.** No parent directory is made.
+
+```python
+# resources/run.py   (new, CV)
+@dataclass(frozen=True)
+class Run(Resource):
+    label: str
+    command: str
+    requires: tuple[str, ...] = ()               # paths that must exist, else the plan refuses
+    kind: ClassVar[str] = "run"
+    # describe(): f"run {label}". plan(): always one "~" Change with `command`; never "=".
+    # A missing path of `requires` raises SafetyRefusal naming it. check(): present=False.
+```
+
+`resources/account.py` (lane TH): `User` gains `group: str | None = None`, the primary group,
+passed as `useradd -g <group>` **at creation only**; an existing account's primary group is never
+changed. Nothing else in `User` moves.
+
+#### 8.16.5 The roles (lanes TH, TW, CV)
+
+```python
+# roles/twin_host.py   (TH)
+class TwinHostRole(Role):
+    def __init__(self, twins: Sequence[Twin], profiles: Profiles = Profiles(),
+                 orx: Sequence[str] = ()) -> None: ...
+    # name "twin-host". `orx` is the logins given the administrative group; empty means
+    # profiles.orx. ValueError: a duplicate account; a login that is a twin account.
+# roles/gate.py   (TH)
+class GateRole(Role):       # resources = ORX.resources(host.os)
+    #   + TwinHostRole(gate.twins, gate.profiles, gate.orx).resources(host)
+    #   + TwConnectRole(gate.twins).resources(host)         # after twin-host
+# roles/tw_connect.py   (TW)
+class TwConnectRole(Role):
+    def __init__(self, twins: Sequence[Twin]) -> None: ...   # name "tw-connect"; ROLE = TwConnectRole
+# roles/rebuild_host.py, roles/rebuild_twin.py   (CV)
+class RebuildHost(Role):   def __init__(self, ref: str, path: str = "/opt/adminSys") -> None: ...  # "rebuild-host"
+class RebuildTwin(Role):   def __init__(self, twin: Twin, dev: str = "") -> None: ...                # "rebuild-twin"
+```
+
+**`TwinHostRole.resources(host)`**: `[]` when there are no twins and `profiles.logins` is empty.
+Otherwise, in this order (constants of `twin_host.py`: `PROFILE_SHELL = "/usr/sbin/nologin"`,
+`AREA_MODE = "0750"`, `PUBLIC_MODE = "2770"`, `HOME_MODE = "0710"`, `HOME_PLACE_MODE = "2770"`,
+`TWIN_HOME_MODE = "0750"`, `PROFILE_HOME_MODE = "0700"`, `KEYS_MODE = "2750"`,
+`HOME_ACL_EXCLUDE = (".ssh", ".gnupg", ".cgs", ".bash_history", ".lesshst", ".viminfo")`; the
+others of §8.13.5 stay):
+
+1. **Profiles.** `Group("as-orx")`, `Group("as-devx")`, `Group("as-usrx")`; when `orx` is not
+   empty `Group(host.os.sudo_group())`; then `User(p, group=p, shell=PROFILE_SHELL)` for each
+   profile, and `Directory("/home/<p>", p, p, PROFILE_HOME_MODE)` (D2).
+2. **Logins.** For each login of `profiles.logins`: `User(login, groups=(sudo,), shell="")` for
+   an ORX login, `User(login, shell="")` for the others.
+3. **Data roots.** `/data`, `/data/twin`, the parents of the private areas, as §8.13.5.
+4. **Per twin** (`a` the account): `Group(devx-a)`, `Group(usrx-a)`, `User(a, shell="/bin/bash")`,
+   then `Directory(area, a, a, "0750", acl=(g:as-orx:r-x,))`;
+   `Directory("/data/twin/a", a, devx-a, "2770", acl=(g:as-orx:rwx, g:as-devx:rwx` and the same
+   two as defaults`))`; `Directory("/home/a", a, a, TWIN_HOME_MODE, acl=(g:as-devx:r-x,
+   g:as-usrx:r-x, d:g:as-devx:rwx, d:g:as-usrx:r-x))`; `Directory("/home/a/.cgs", a, a, "")`;
+   `Directory("/home/a/.cgs/.ukey", a, a, "0700")`;
+   `TreeAcl("/home/a", entries=(g:as-devx:rwx, g:as-usrx:r-x), default_entries=(d:g:as-devx:rwx,
+   d:g:as-usrx:r-x), exclude=HOME_ACL_EXCLUDE, depth=1)`.
+5. **Per login, for every twin** (D3), only when the declaration holds a twin: `Directory("/home/<login>", login, login, HOME_MODE,
+   acl=(u:<account>:--x per twin))`, `Directory("/home/<login>/twin", same)`, and
+   `Directory("/home/<login>/twin/<account>", login, account, "2770")`.
+6. **Members, last** (rule 5 of §8.16.1), each `GroupMembers`: `as-orx` = `profiles.orx`;
+   `as-devx` = (`as-orx` user) + `profiles.devx`; `as-usrx` = (`as-orx`, `as-devx` users) +
+   `profiles.usrx`; per twin `devx-a` = (`a`,) + `profiles.devx`, `usrx-a` = `profiles.usrx`. Always
+   listed, even empty, so a removal is seen. The administrative group stays add-only (through
+   `User.groups`); a login removed from `orx` keeps it until removed by hand.
+
+`orx`, when given and not empty, only adds logins to the administrative group (and makes their
+users); they join `as-orx` only through `profiles.orx`. `HOME_ACL_EXCLUDE` keeps `.ssh`, `.gnupg`
+and `.cgs` as its first three values, in that order (`readiness.py` reads them so; a test pins
+it). `TwinHostRole` never lists `/var/lib/twin-keys` (TW's) nor a file. A test asserts rules 2 to 5 of
+§8.16.1 on the returned list.
+
+**`TwConnectRole.resources(host)`**: `[]` when there are no twins. Otherwise: `Directory(
+"/usr/local/lib/tw", "root", "root", "0755")`; `File("/usr/local/lib/tw/tw-serve", <share/tw/tw-serve>,
+"root", "root", "0755")`; `File("/usr/local/bin/tw-connect", <share/tw/tw-connect>, "root", "root",
+"0755")`; `Directory("/var/lib/twin-keys", "root", "root", "0755")`; per twin `Directory(
+"/var/lib/twin-keys/<a>", a, "as-orx", "2750")`; last `File("/etc/sudoers.d/tw-connect", <generated,
+§8.16.6>, "root", "root", "0440", check_cmd="visudo -cf {path}")`. The script text is read from the
+repository root (`ADMINSYS_ROOT`, else `Path(__file__).resolve().parents[3]`) at call time.
+**The sudoers check lives in the role, not in `os/<family>/`**: `visudo` and `/etc/sudoers.d`
+are the same on both families, so `CLASSIFICATION.md` and `os/` do not change. The role needs
+`twin-host` before it (the account and `as-orx` exist); `GateRole` lists it so.
+
+**`RebuildHost.resources`** (D4): `Run("host checkout", "git -C <path> fetch --quiet && git -C <path>
+checkout --detach <ref>", requires=(<path>/.git,))`, `Run("host environment", "cd <path> && pixi
+install -e py")`, `Run("host rights", "chown -R root:root <path> && chmod -R go-w <path>")`. `ref` is
+`^[A-Za-z0-9][A-Za-z0-9._/-]*$`, else `ValueError`. **`RebuildTwin.resources`** (D4): one
+`Run("twin <a>", "sudo -u <a> -g usrx-<a> -H /usr/local/lib/tw/tw-serve <a> <recipe> usr")`, with
+`dev` the dev form of §8.16.6; `requires=("/usr/local/lib/tw/tw-serve",)`. asys calls the
+twin's tasks and never writes them.
+
+#### 8.16.6 tw-connect, tw-serve and the sudoers rule (lane TW)
+
+The two scripts are `share/tw/tw-connect` and `share/tw/tw-serve` in the repository (bash,
+executable, shellcheck-clean), the real MOLO1 scripts ported to English with no logic change but
+the naming below. Installed as `/usr/local/bin/tw-connect` and `/usr/local/lib/tw/tw-serve`,
+`root:root`, `0755`. They carry no address, key or login.
+
+**Naming (owner, 2026-12-22).** `$TW` is the twin's name, its project name (`^[a-z][a-z0-9]*$`).
+`$i` is its generation, an integer `>= 1`, and refers to a `.cgs` file; with no `$i` the twin is
+its latest generation, the main branch of the project.
+
+| Given | Account | Recipe | Dev recipe |
+|---|---|---|---|
+| `$TW $i` | `ht-$TW-$i` | `/home/<account>/.config/$TW-$i.cgs` | `.config/$TW-$i-dev-<str>.cgs` |
+| `$TW` | `ht-$TW` | `/home/<account>/.config/$TW.cgs` | `.config/$TW-dev-<str>.cgs` |
+
+The recipe name `<recipe>` is `$TW-$i` or `$TW`, and is the account without its `ht-` prefix; for
+an account that does not start with `ht-` it is the account. The groups follow the account:
+`devx-<account>`, `usrx-<account>`, `<account>`, and the 27-character limit is the account's.
+
+- **`tw-connect $TW [$i] [dev <str>]`**: usr mode with no `dev`, dev mode with it; `<str>` is
+  `^[a-z0-9][a-z0-9-]{0,30}$`. MOLO1's `<name> <i>` is `$TW $i`, still accepted. Refusals as on
+  MOLO1: bad usage 2, no such account 3, missing profile 4. It checks the account exists and the
+  caller's profile for the message only; the real control is sudo. It runs
+  `sudo -u <account> -g devx-<account> -H /usr/local/lib/tw/tw-serve <account> <recipe> dev <str>`
+  or `... -g usrx-<account> ... <account> <recipe> usr`.
+- **`tw-serve <account> <recipe> usr` / `<account> <recipe> dev <str>`**: runs as the account
+  (it refuses any other identity, exit 5, and a recipe that is not the account without `ht-`,
+  exit 2; it serves accounts matching `^[a-z][a-z0-9-]*$` only, which `ht-$TW(-$i)` always does), interprets `$HOME/.config/<recipe>.cgs` (dev:
+  `<recipe>-dev-<str>.cgs`) with `pixi run cgitsync bootstrap`, and refuses a missing recipe
+  (exit 3).
+- **The sudoers rule**, generated from the declared twins, one pair of lines per account `a`
+  (a header comment first, no other line):
+
+```
+%as-devx            ALL=(a : devx-a) NOPASSWD: /usr/local/lib/tw/tw-serve a <recipe> dev *
+%as-usrx, %as-devx  ALL=(a : usrx-a) NOPASSWD: /usr/local/lib/tw/tw-serve a <recipe> usr
+```
+
+ORX keeps full sudo. Nothing else is granted (rule 6 of §8.16.1).
+
+#### 8.16.7 The four verbs, and `twin-ready` (lane CV)
+
+Each verb is a thin front on the engine: it names the roles, builds the plan as `plan` does,
+prints it, asks `[y/N]` (or `--yes`), then applies. `plan` and `apply` keep running every role of
+the declaration. Exit codes are §8.2's, plus **4**, not ready.
+
+| Command | Roles it selects | Does |
+|---|---|---|
+| `asys users GATE.toml` | `twin-host` (options: `twins`, `profiles`, `orx` of the Gate) | profiles, logins, groups and members, ACLs, answer places |
+| `asys system GATE.toml` | the roles of `[gate] roles` among `base`, `build`, `ssh-harden`, in the declared order | the system level; none of them declared is a usage error |
+| `asys rebuild host --ref REF [--dir PATH]` | `rebuild-host` | `/opt/adminSys` at `REF`, `pixi install -e py`, root-only rights; no GATE.toml |
+| `asys rebuild twin ACCOUNT GATE.toml [--dev STR]` | `rebuild-twin` | the account's environment, through `tw-serve` |
+| `asys twin-ready GATE.toml [ACCOUNT] [--deep] [--root PATH]` | none: read-only | the readiness of each declared twin, or of ACCOUNT |
+
+`users`, `system`, `rebuild` take `--root PATH` and `--yes` as `apply`. `role` options of the
+CLI: `twin-host` gets `twins`, `profiles` and `orx`; `tw-connect` gets `twins`; both need a
+GATE.toml. A role name `gate`, `twin-host` or `tw-connect` without one is a usage error.
+
+```python
+# readiness.py   (new, CV)
+Side = Literal["ORX", "DEVX", "USRX"]
+@dataclass(frozen=True)
+class Check:  side: Side; name: str; ok: bool; detail: str = ""
+@dataclass(frozen=True)
+class Readiness:
+    account: str
+    checks: tuple[Check, ...]
+    def ok(self) -> bool: ...                                  # every check ok
+def twin_ready(host: HostProtocol, gate: Gate, accounts: Sequence[str] = (),
+               deep: bool = False) -> list[Readiness]: ...     # ValueError for an undeclared account
+def render_readiness(reports: Sequence[Readiness]) -> str: ...
+```
+
+`twin_ready` changes nothing and only reads (`runuser -u <profile user> -- test ...`, `sudo -l -U
+<profile user> ...`, `getfacl`); it needs root to act as the profile users, and raises
+`NotRootError` otherwise (exit 3). Its checks, by `name`:
+
+- **ORX**: `plan-empty` (the plan of `twin-host` and `tw-connect` holds no `+` and no `~`),
+  `var-readable` (`as-orx` reads `/var/twin/a`), `keys-readable` (`/var/lib/twin-keys/a`),
+  `acl-tree` (the `TreeAcl` is `=`, at `depth=None` with `deep`).
+- **DEVX**: `data-writable` (`as-devx` writes `/data/twin/a`), `home-readable`, `home-secrets-denied`
+  (`.ssh`, `.gnupg`, `.cgs` of the home are refused), `var-denied`, `serve-dev` (`sudo -l -U as-devx`
+  lists `tw-serve a <recipe> dev`).
+- **USRX**: `data-denied` (`as-usrx` is refused `/data/twin/a`), `var-denied`, `home-readable`,
+  `home-not-writable`, `serve-usr`, `serve-dev-denied`.
+
+A check that cannot run is `ok=False` with its reason. An undeclared account is a `ValueError`
+of `twin_ready` (exit 1); for `rebuild twin` it is a usage error (exit 2). **Output**: per account a line `twin <a>`,
+then one line per check, `  <SIDE>  <ok|FAIL>  <name>  <detail>`, then one last line `ready: <n>
+of <m> twin(s)`. Exit **0** when every check of every report is ok, **4** otherwise.
+
+#### 8.16.8 Files, guards, lint
+
+- New files: `share/tw/tw-connect`, `share/tw/tw-serve`, `src/adminsys/resources/{tree_acl,file,run}.py`,
+  `src/adminsys/roles/{tw_connect,rebuild_host,rebuild_twin}.py`, `src/adminsys/readiness.py`, and
+  their tests. Removed: `Person`, `PERSON_LEVELS`, `Gate.persons`. `docs`-side names:
+  `TUTOS/Groups-logins-ACL.md` and `TUTOS/Host-security-levels.md`.
+- **Guards.** One widening, F0's: the string `.gnupg` is allowed in `roles/twin_host.py` only, as
+  the exact value `".gnupg"` (the constant `HOME_ACL_EXCLUDE`), as `.ukey` is (§8.11 row 18).
+  `tree_acl.py`, `tw_connect.py` and every other file name no such path. `visudo`, `setfacl`,
+  `getfacl` and `runuser` are not OS names. The `.ukey` allowance stays.
+- **Lint.** `pixi run lint` runs `common/check-syntax.sh`, which finds scripts under `bin`,
+  `lib`, `common` and `os` only: it must reach `share/tw` (the files have no extension). The
+  orchestrator changes that script at Gate A, with the version bump; `pixi.toml` is not edited
+  and no lane touches it.
+- **Lane ownership amended.** TH also owns `src/adminsys/resources/account.py` and
+  `tests/test_account.py`; CV also owns `resources/run.py`, `roles/rebuild_host.py`,
+  `roles/rebuild_twin.py` and their tests; TW owns `share/tw/`.
+
+#### 8.16.9 What each lane may stub, and the merge order
+
+| Lane | Needs | Stubs it may use until the merge |
+|---|---|---|
+| PF | nothing | none |
+| RS | `AclEntry` (exists) | none |
+| TH | `Profiles` (PF), `TreeAcl` (RS), `TwConnectRole` (TW) | the frozen dataclasses above, in the test files; `GateRole` imports `TwConnectRole` inside `resources()` and its test patches it |
+| TW | `File`, `Directory` (RS, exists), `Twin` | a `File` stub with the signature of §8.16.4 in its test |
+| CV | `Gate.profiles` (PF), `TwinHostRole` (TH), `TwConnectRole` (TW), `Run` (own) | stub `Gate`/`Profiles`, and a stub role for each of `twin-host` and `tw-connect` |
+
+Merge order, each after the orchestrator passes it: PF, RS, TW, TH, CV.
+
+#### 8.16.10 The owner's decisions, settled (2026-12-22)
+
+| # | Decision | Settled as |
+|---|---|---|
+| D1 | Where the profile members are declared | in `[host]`: `orx`, `devx`, `usrx`; a login written once; cascade derived |
+| D2 | `/home/as-devx`, `/home/as-usrx` | `0700` (N6) |
+| D3 | The answer place | every as-usrx member, so every login: `/home/<login>/twin/<account>` for every twin |
+| D4 | Environment rebuild | both: `asys rebuild host` and `asys rebuild twin <account>` |
+| D5 | The verbs | `users`, `system`, `rebuild`, `twin-ready` |
+| D6 | tw-connect's arguments | `tw-connect $TW [$i] [dev <str>]` (owner's correction of the first answer: not the account); MOLO1's `<name> <i>` still accepted |
+| D7 | Reserved names | any name starting with `as-`, login and account |
+| D8 | The hardening of the security map | documented as proposed, not applied |
+| D9 | Depth of `TreeAcl` | the directory (a `Directory`), its default ACL, the first level; `twin-ready --deep` the whole tree |
+| D10 | `molo1-groups.sh` | the owner deletes it from MOLO1 after the closure row holds |
+| — | Profiles | host-wide; `[[person]]` refused; §8.13.7 D1, D5, D6 superseded; asys takes over tw-connect, tw-serve, `/etc/sudoers.d/tw-connect`, `/usr/local/lib/tw` and `/var/lib/twin-keys/<account>` |
