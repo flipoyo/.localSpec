@@ -35,4 +35,4 @@ graph TD
 ## Project-specific handoff rule
 
 A change to anything that derives, seals or reads a secret goes to Dev with AdditionalSpecs
-§4 and §5 as its spec, and the orchestrator checks S1 to S15 when it quotes the change.
+§4 and §5 as its spec, and the orchestrator checks S1 to S17 when it quotes the change.

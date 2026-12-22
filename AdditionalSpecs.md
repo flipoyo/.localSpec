@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S15 that every change must keep.
+atCGS, and the security rules S1 to S17 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -67,6 +67,9 @@ except inside the frozen derivation strings of §5.
 | `src/sshKeyGen/cleanup/` | The package of `genkey local-memory-clean-up` (§2.3): `report.py` (`CleanItem`, `CleanReport`, `LocalEnv`, `Seams`), `explore.py`, `clipboard.py` (places 1 and 2), `files.py` (places 3 to 5), `history.py` (place 8), `__init__.py` (`clean_up`, places 6 and 7) | Imports `keygen` and `gitcrypt`, never the reverse, so atCGS can still vendor `keygen.py` whole; asks no secret |
 | `src/sshKeyGen/archive.py` | `ArchiveError`, `ArchiveInfo`, `pack_store`, `unpack_store`, `archive_info`, `archive_name`, `check_pseudo`, `default_pseudo`, `ARCHIVE_SUFFIX` (§2.4 A2) | The sealed archive of the whole store. Imports `keygen` and `cleanup.report.safe_text`, never the reverse |
 | `src/sshKeyGen/secret.py` | `read_secret`, `wipe`, `is_tmpfs`, `adopt_from_wallet`, the three sources (§2.4 A4) | A git-crypt key from the wallet to the crypt store, no file. Imports `keygen`, `gitcrypt`; `wallet` only for types |
+| `src/sshKeyGen/index.py` | `UkeyIndex`, `HostRecord` (§2.5 H1) | The sealed index of Host records. Imports `keygen`, never the reverse |
+| `src/sshKeyGen/sshconfig.py` | `read_part`, `write_part`, `outside_part`, the marks (§2.5 H2) | genkey's marked part of `~/.ssh/config`. Imports `keygen`, never the reverse |
+| `src/sshKeyGen/deploy.py` | `deploy`, `adopt`, `record`, `block_text`, `short_host`, `DeployLine` (§2.5 H3) | Imports `keygen`, `index`, `sshconfig` |
 | `src/sshKeyGen/identity.py` | `list_identities`, `IdentityList`, `IdentityView`, `KeyView` (§2.4 A6) | Read-only. Imports `keygen`, `gitcrypt` |
 | `src/sshKeyGen/wallet.py` | `WalletAdapter`, `BitwardenAdapter`, `WalletError`, `get_adapter` (§2.4 A3) | Runs the wallet's own command-line tool: bytes in, bytes out, no wallet secret. Imports `keygen`, never the reverse, so atCGS can still vendor `keygen.py` whole |
 | `src/sshKeyGen/cli.py` | The `genkey` parser | Collects arguments, reads secrets, prints. No logic: every action is a `KeyGen`, `GitCrypt` or `read_host` call |
@@ -104,7 +107,7 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`, `deploy`, `adopt`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`, `--level`, `--host`, `--deploy`, `--dry-run`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
 | **The files written** (and, for `local-memory-clean-up`, the two last lines of its output, which a script may read) | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
 
@@ -172,11 +175,11 @@ copy to your wallet: <the files changed since DATE, or "all">
 ```
 
 `<directory>` is `~/.cgs/.ukey` or `$ATCGS_UKEYS`, printed with `~`. KIND is `ukey` (`*.ukey`
-that is not `*.crypt.ukey`), `crypt` (`*.crypt.ukey`) or `bak` (`*.bak`); other files are not
+that is not `*.crypt.ukey` or `*.id.ukey`), `crypt` (`*.crypt.ukey`), `id` (`*.id.ukey`, the index of §2.5) or `bak` (`*.bak`); other files are not
 listed. SIZE is bytes, MODE four octal digits, CHANGED local time `YYYY-MM-DD HH:MM`. The
 `warning:` lines come only when the condition holds (each file with a wrong mode: 0600 expected
 for a file, 0700 for the directory), the `note:` line only when `n` is 2 or more. The wallet list
-holds the `ukey` and `crypt` files only, never a `bak` (D2); with `--since`, only those whose
+holds the `ukey`, `crypt` and `id` files only, never a `bak` (D2); with `--since`, only those whose
 CHANGED is on or after that date, and its header reads `copy to your wallet: changed since DATE`;
 nothing to copy prints `  none`. No sealed file in the folder, or no folder: print
 `store: <directory>`, then `none yet: no sealed file here. Make the first with: genkey create --email EMAIL --universal`,
@@ -935,6 +938,158 @@ against the real tool**; if the real tool differs, the fix is a patch and a chan
 
 **Tests the frozen text implies (L1 to L7):** a fake `bw` of two kinds (a plain one, and a snap one with its own private `/tmp` that sees only `~/snap/bw/common`), `bck-up create --to-wallet` then `load --from-wallet` into a clean `$HOME` gives the same sealed bytes and `list --file` opens them, also through `--out` then `load PATH`; a wrong password on `create` stops before any `bw` call or file, on `load` before any file is touched; an archive with an extra member, a path, a link, a duplicate or a flipped bit is refused and nothing written; a push whose upload fails leaves the old attachment; a `bw` that wrote no file says so; no file appears in the home or temporary folders during `crypt-add --from-wallet`; the argument list, environment and every log line of every call hold no password, key or session; no temporary folder is left under `/tmp` or `~/snap/bw/common/`; relock tests use a fake `systemd-run` and a fake clock; `tests/fixtures/` and `tests/vectors.toml` open unchanged.
 
+### 2.5 The index of Host records, deploy and adopt, one key one name, the label (frozen 2026-12-22, ticket HostKeys, H1 to H6)
+
+genkey seals, beside the keys, the `Host` block that makes ssh use each key, so that another machine can rebuild its keys and its
+part of `~/.ssh/config` from the wallet. The record lives in a sealed index file, never in the keys file. A `--level` gives a server
+key its own alias through an **opaque label**: genkey checks the label's shape and knows no vocabulary of labels, roles, levels or
+profiles (owner, 2026-12-22). Owner's answers: D1 *this host* is the machine's short host name, printed first, `--host`
+overrides; D2 a key with no record gets its key file and the line `no record: run genkey adopt on a machine that has it`; D3 blocks
+`create` appended outside the marks before are left, `adopt` records only; D4 a key removed from the UniversalKey leaves the index
+and the marked part only; D5 `create` writes a new block into genkey's marked part from now on; D6 card 03 carries the tutorial; D10 a
+host or profile equal to the label is refused with `--server`; D11 `universal_add` always refuses a key held under another name.
+Release: G1 is the index, `deploy`, `adopt`, one key one name and D5; G2 is the label. Exit status as §2.1.
+
+**The index file** `~/.cgs/.ukey/<uid>.id.ukey` (or `$ATCGS_UKEYS`) is a blob (A1) sealed under `INDEX_INFO = b"gk/index/v1"`, never
+opening as a keys file, a crypt store or an archive, and they never open as it. Its JSON, kept in `sort_keys` order:
+
+```json
+{"v": 1, "hosts": {"id_ed25519_htb1_laptop_a1": {"machine": "laptop", "alias": "htb1-a1", "hostname": "<address>",
+  "port": 22, "user": "<login>", "kind": "server", "level": "a1"}}}
+```
+
+`kind` is `provider`, `server` or `deploy`; `machine` is the `--host` the key was made for, stored and never parsed back from a
+name; `hostname` is the value of the block's `HostName` line (the address, the server name or the provider's host; `""` when the
+block has none); `port` is `null` when the block has no `Port`; `user` is `""` when it has no `User`; `level` is the opaque label, `""` for
+none. There is **no profile field**. A reader keeps, and writes back unchanged, any top-level key and any record field it does not
+know. A `v` other than 1 is refused: `the index is of a newer format: nothing changed`.
+
+**H1, in the new `src/sshKeyGen/index.py`** (imports `keygen`, never the reverse; `INDEX_INFO`, `INDEX_SUFFIX = ".id.ukey"` and
+`KeyGen.index_path() -> Path` are added to `keygen.py` by L1):
+
+```python
+@dataclass(frozen=True)
+class HostRecord:
+    machine: str; alias: str; hostname: str = field(repr=False); port: int | None; user: str; kind: str; level: str = ""
+
+class UkeyIndex:
+    @classmethod
+    def open(cls, kg: KeyGen, path: Path | None = None) -> UkeyIndex: ...   # an absent file is an empty index; a wrong password or a changed bit: KeyGenError("the index does not open with this e-mail and master password: nothing changed")
+    def hosts(self) -> dict[str, HostRecord]: ...                          # a copy, by key name
+    def record(self, name: str, record: HostRecord) -> None: ...           # replaces the record of that name
+    def forget(self, name: str) -> bool: ...                               # True when it held one
+    def save(self, kg: KeyGen, path: Path | None = None) -> Path: ...      # blob_seal(INDEX_INFO, ...), KeyGen._write_store (atomic 0600, folder 0700, never in a git work tree, the old file as .bak, S5)
+```
+
+**H2, in the new `src/sshKeyGen/sshconfig.py`** (imports `keygen`, never the reverse):
+
+```python
+MARK_BEGIN = "# >>> genkey >>>"
+MARK_END = "# <<< genkey <<<"
+def read_part(path: Path) -> dict[str, str]: ...            # alias -> the block text (its Host line and its indented lines) inside the marks; {} when the file or the part is absent
+def write_part(path: Path, blocks: dict[str, str]) -> Path | None: ...   # replaces the whole part by these blocks, sorted by alias; appends the part after a blank line when absent; None (nothing written) when the file sits in a git work tree
+def outside_part(path: Path, alias: str) -> bool: ...        # True when a `Host` line outside the marks names `alias` exactly (case-insensitive)
+```
+
+`write_part` makes the backup `config.bak` (mode 0600) before it changes an existing file, writes the file 0600 atomically, creates `~/.ssh`
+0700 when absent, never touches a byte outside the marks, and refuses a part whose begin mark has no end mark
+(`~/.ssh/config has an unclosed genkey part: nothing changed`). A block text ends with a newline. Writing an empty `blocks` leaves
+the empty marks.
+
+**H3, in the new `src/sshKeyGen/deploy.py`** (imports `keygen`, `index`, `sshconfig`):
+
+```python
+@dataclass(frozen=True)
+class DeployLine:
+    status: str      # "written" | "already there" | "kept" | "no record" | "no key" | "recorded" | "no block"
+    name: str        # the key name
+    alias: str = ""
+    detail: str = ""     # the reason of "kept", for example "Host htb1-a1 exists outside genkey's part" or "another key file is in ~/.ssh"
+
+def short_host() -> str: ...                                  # the machine's host name up to the first dot, lower case, characters outside [a-z0-9._-] removed
+def block_text(name: str, record: HostRecord, key_path: Path) -> str: ...   # Host <alias>; HostName <hostname> only when non-empty; Port only when not None; User only when non-empty; IdentityFile "<key_path>"; IdentitiesOnly yes; as KeyGen.ssh_config writes them
+def deploy(kg: KeyGen, index: UkeyIndex, *, host: str, names: Sequence[str] = (), ssh_dir: Path | None = None,
+           dry_run: bool = False) -> list[DeployLine]: ...
+def adopt(kg: KeyGen, index: UkeyIndex, *, names: Sequence[str] = (), ssh_dir: Path | None = None) -> list[DeployLine]: ...
+def record(kg: KeyGen, index: UkeyIndex, name: str, block: str, *, machine: str = "") -> None: ...   # parses `block` into a HostRecord (machine defaults to short_host()) and calls index.record
+```
+
+- `deploy` takes the keys whose record has `machine == host`, plus each of `names`, sorted by name. For each, in order: a name that
+  the UniversalKey does not hold is `no key`; a key with no record is written without a block and reported `no record` (D2); else it
+  writes the key file as `export` does (private key encrypted with the derived passphrase, mode 600, public half 644) unless the same
+  public key is already there (`already there`; a different key under that file name is `kept`, detail `another key file is in ~/.ssh`),
+  then puts its `block_text` into the marked part replacing genkey's own earlier block of that alias; when `outside_part` is true for
+  the alias the block is **not** written and the line is `kept` with the detail `Host <alias> exists outside genkey's part`. A key
+  removed from the UniversalKey whose record remains is dropped from the index and its block from the marked part (D4), reported nowhere
+  else. With `dry_run` nothing is written and the statuses say what would be (the CLI prefixes `would`). A `deploy` run twice changes nothing
+  the second time. **Before its first write** (not under `dry_run`) `deploy` refuses when the ssh folder sits inside a git work tree: `KeyGenError("deploy: <dir> sits inside a git work tree: nothing was written. Use --ssh-dir with a folder outside it")`; the only later error is a `write_part` that returns `None`: `deploy: <config> could not be written: nothing was changed there`. Neither message holds a block or an address. **`deploy()` and `adopt()` change the index in memory only; the caller saves it once, and only when `index.hosts()` changed**, so the `.bak` of the index is always the previous file.
+- `adopt` records, for each key of the UniversalKey (or each of `names`), the block of `<ssh_dir>/config` (default `~/.ssh`) whose
+  `IdentityFile` names `<ssh_dir>/<name>` (quotes and `~` expanded); `recorded` or `no block`. Its `kind` is `provider` when the alias is a
+  provider's host, `deploy` when it is a deploy alias (`KeyGen.deploy_host`), otherwise `server`; its `level` is the label only when the
+  name is `id_ed25519_<server>_<host>_<label>` (with an optional profile) and the alias is `<server>-<label>`, else `""`. It changes no
+  block and no key file. **An existing record keeps its `machine`** (a key made on one machine and adopted on another stays that first machine's; `--name` on `deploy` picks a key for another host); a key with no record takes this machine's `short_host()`.
+- Every refusal and message of H3 repeats no address, no e-mail and no uid (S15, S16).
+
+**H4, one key one name** (in `keygen.py`): `KeyGen.universal_add` raises `KeyGenError(f"the UniversalKey already holds this key as {other}: one key, one name")`
+when `fingerprint(key.public)` equals that of a key held under another name, before it writes, leaving the file's bytes unchanged. The
+refusal for the same name is unchanged. A file that already holds one key twice still opens (§3).
+
+**H5, the label** (in `keygen.py`):
+
+```python
+def check_label(label: str) -> str: ...        # case-folds to lower case; 1 to 16 characters of a-z and 0-9; else KeyGenError("the level must be 1 to 16 lower case letters and digits")
+def key_name(platform="", hostname="", profile="", server="", level="") -> str: ...
+def level_host(server: str, level: str) -> str: ...      # f"{server}-{check_label(level)}"
+KeyGen.ssh_key(platform="", hostname="", profile="", server="", level="")
+KeyGen.ssh_config(..., *, address="", port=None, level="")   KeyGen.config_host(platform, server="", repo="", level="")
+KeyGen.add_ssh_config(..., *, server="", user="", repo="", address="", port=None, level="")   KeyGen.registration_message(..., level="")
+```
+
+With `level`, a key name is `id_ed25519_<server>_<host>_<label>[_<profile>]` (the host part is omitted when no `--host`); `level` needs a
+`server`: `--level goes with --server only`; a host or profile equal to the label: `the host or profile <word> is the same word as the level: choose another`.
+The alias is `config_host` = `<server>-<label>`; the block is the server block of today with `Host <server>-<label>`, `HostName` the address or the
+server, `User` from `--user`, `IdentityFile` the key and `IdentitiesOnly yes`; the test line is `ssh <server>-<label>`; `registration_message` adds
+`This key is for label <label> of <server>: give it to the account meant for that label.` The role of the key in the UniversalKey is the profile, unchanged.
+Without `level`, every name, block and message is 1.0.0's byte for byte, except that a new block goes into the marked part (D5): **every command that writes a block (`create`, `export`, `make-universal`)** calls
+`sshconfig` (H2) for every block it writes, level 1 included, and an existing `Host` of the same alias outside the marks is never changed, as §2.1 says.
+
+**H6, the commands and their printed lines**
+
+```
+genkey deploy --email E [--password-fd N] [--host H] [--name NAME ...] [--dry-run] [--ssh-dir DIR]
+genkey adopt  --email E [--password-fd N] [--name NAME ...] [--ssh-dir DIR]
+genkey bck-up load ... --deploy [--host H]            genkey wallet pull ... --deploy [--host H]
+genkey create ... --server S [--host H] --level NAME        # the label, case-folded
+genkey create --universal / make-universal               # also record the block it wrote or found
+```
+
+`--host` on a load without `--deploy` is a usage error (2). The master password is asked once, also for `load --deploy`. `deploy`, to stdout:
+
+```
+deploy for host <host>: <n> key(s)
+written <name>
+already there <name>
+kept <name>: <detail>
+no record <name>: run genkey adopt on a machine that has it
+no key <name>: not in the UniversalKey
+config: <n> block(s) in genkey's part of ~/.ssh/config (the old one is config.bak)
+test: ssh <alias>
+```
+
+The `config:` line and one `test:` line per alias come **only when at least one block was placed** (a key `written` or `already there` with an alias); the suffix `(the old one is config.bak)` only when `config.bak` exists.
+
+`<host>` is `--host` or `short_host()` and is printed first. Before it writes anything `deploy` prints on stderr `warning: deploy writes keys to this
+machine's disk; to keep nothing on disk use genkey load`. With `--dry-run` nothing is written and the words are `would write <name>` and `would keep <name>: <detail>`; the other statuses (`already there`, `no record`, `no key`) are unchanged and the `config:` and `test:` lines are not printed. `adopt`: `recorded <name> (Host <alias>)`
+or `no block <name>`, then `adopt: <n> recorded`. `create --universal` and `make-universal` record the block in the same run, after the keys file is written, and add no
+line; a failing index open or save during them is a stderr line `genkey: the Host record was not saved (<reason>): run genkey adopt later`, the key and the config stand, and the exit is 0. No line holds an address, an e-mail or a uid (S15). Exit 0, 1 (`KeyGenError`, nothing written) or 2.
+
+**Test infrastructure (not public):** `tests/conftest.py` holds two autouse fixtures: `private_temp_folder` points `tempfile.tempdir` at a folder of the test, so a parallel run cannot add a `genkey-*` folder to a shared system temp folder, and `harmless_relock_scheduler` (2.4) keeps any test from starting a real timer. `deploy` is not exported from `sshKeyGen.__init__` (the package attribute `deploy` is the module); call `sshKeyGen.deploy.deploy`.
+
+**Tests the frozen text implies:** the 1.0.0 tests prove the names unchanged; the index never opens as a keys file, crypt store or archive and the reverse; a keys file with no index opens and
+`deploy` says `no record`; a `Host` of the same alias outside the marks is left byte for byte; `deploy` twice changes nothing; the archive and the wallet round trip keep `<uid>.id.ukey`
+(the member name rule reads the uid before `.id`; the owner's index is opened with `blob_open(INDEX_INFO)`, another identity's is packed only if an `--email` opens it, as D4 of 2.4); `identity list` never lists the index as another
+identity's file; `tests/test_e2e_hostkeys.py` runs `adopt`, `bck-up create --to-wallet`, then `load --from-wallet --deploy --host <host>` in a second temporary `HOME` against `tests/fakes/bw`, and reads the blocks back.
+
 ## 3. The compatibility contract with atCGS
 
 A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
@@ -943,7 +1098,7 @@ A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
 |---|---|
 | C1 | `derive(login, password, profile)` returns atCGS's IDSEED: salt `atCGS/id/v1/<profile>/<login>`, the same Argon2id costs, NFC normalisation |
 | C2 | The KDF profiles are `real` and `test`, with atCGS's costs; `ATCGS_KDF_PROFILE` is honoured |
-| C3 | Every other secret is `HKDF(IDSEED, info = "gk/<purpose>/v1/…")`; the purposes include `passphrase`, `ssh`, `crypt` (the crypt store's own) and `backup` (the archive's own, `gk/backup/v1`, 2026-12-22): atCGS never derives or opens either of the last two; adding a purpose is no `MAJOR` |
+| C3 | Every other secret is `HKDF(IDSEED, info = "gk/<purpose>/v1/…")`; the purposes include `passphrase`, `ssh`, `crypt` (the crypt store's own) and `backup` (the archive's own, `gk/backup/v1`, 2026-12-22) and `index` (the index file's own, `gk/index/v1`): atCGS never derives or opens the last three; adding a purpose is no `MAJOR` |
 | C4 | `KeyGen` can return its keys as objects with `repo`, `role`, `private`, `public` (atCGS's `SshKey` shape) and touch no file |
 | C5 | sshKeyGen imports nothing from atCGS; atCGS will import `sshKeyGen` |
 | C6 | `tests/vectors.toml` (login, password, profile `test` → IDSEED, UID) is checked by both repositories |
@@ -990,6 +1145,8 @@ something is. Each has a test or a documented check.
 | S13 | **A repository is closed by default.** `crypt-unlock` always relocks: after 5 minutes, or the minutes of `--remain` (1 to 1440), by a `systemd-run --user` timer, or a detached helper where it is absent; the relock is `genkey crypt-lock <repository>`, which never passes `--force`, so a tree with uncommitted changes stays open and is named; a second `--remain` on one repository replaces its timer and prints the new end time; `crypt-run` unlocks, runs the command with the caller's environment, input and folder unchanged, and relocks in a `finally` whatever the exit, exiting with the command's status, and leaves a repository that was already unlocked as it found it; if no relock can be scheduled the repository is locked again at once; the timer, the helper and their arguments hold no secret; `crypt-unlock` always warns on stderr that the key stays in `.git/git-crypt/` until the printed time or `genkey crypt-lock` (S10); a reboot ends a helper, and `genkey crypt-lock` is then the only way to close; `crypt-run` cancels the fallback timer it set only when the repository is locked again, so a skipped relock keeps its timer; the systemd command carries the caller's `PATH` (not a secret) so `git-crypt` is found |
 | S14 | **A git-crypt key from the wallet never rests on a filesystem.** `crypt-add --from-wallet` reads it from the wallet tool's stdout into a `bytearray`, gives it to `git-crypt` on stdin, seals it in the crypt store and overwrites the buffer, in a `finally`; the only file allowed is S10's fallback, and only on a `tmpfs`, else the command refuses and does nothing; no file of the key appears in the home or temporary folders; the repository is closed again at the end and a failure relocks it; every refusal (name held, repository already unlocked, item or attachment missing or ambiguous) comes before the first change; the master password is read with `getpass` or `--password-fd` and never from a clipboard, and `docs` tells a person with no wallet connection to type it or use the wallet's auto-type; Python cannot promise that no `str` copy, swap page or core dump holds a secret, and `docs` says so and asks the host for encrypted swap |
 | S15 | **No output line of genkey shows an e-mail beside a uid, and no e-mail is printed where a uid is** (the pairing of an e-mail with its hash is a leak: in a terminal log, a screenshot, a pasted issue). A person is designated by the rank of the `--email` given (`main identity`, `identity 2`), by the `uid` alone, or by the e-mail alone, never both on one line or in one listing; the wallet item title, which holds the e-mail by design, is never printed, and a pulled item is named by its `TS` (`using the archive made at <TS>`). Applies to `bck-up`, `wallet`, `identity list` and every command added later; `genkey where` prints uids only. A test reads every printed line of `bck-up create` and `load` and fails on a line holding both an e-mail and a 64-hex uid |
+| S16 | **The index and deploy** (§2.5). The index file is sealed under `gk/index/v1` with the blob seal, never opens as another sealed file, and is never needed to open a key; it holds addresses, so it is sealed, and no message, listing or log repeats an address, an e-mail beside a uid (S15) or a key byte; genkey writes `~/.ssh/config` only inside its marks, after a backup `config.bak`, never changes a `Host` outside them and never writes the file inside a git work tree; **the one place an address is printed is `create`'s block to paste by hand when `~/.ssh/config` sits in a git work tree (I4)**, and `deploy` refuses before writing anything there (no block, no address in its message); `deploy()` and `adopt()` change the index in memory and the caller saves it once; `deploy` writes keys to disk, says so on stderr before it does, never overwrites a different key file, and asks the master password once through `getpass` or `--password-fd` (S6); the label is checked for its shape only and means nothing to genkey |
+| S17 | **One key, one name.** `universal_add` refuses a key whose fingerprint the UniversalKey already holds under another name, naming that name, before any write, so a key made for one use is never also another's; a file that already holds a key twice still opens |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
@@ -1012,6 +1169,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
 
 ## 5. What may never change
 
+- The index format and name: `INDEX_INFO = b"gk/index/v1"`, the file name `<uid>.id.ukey`, the JSON `v: 1` with its `hosts` table and the fields of §2.5, the marks `# >>> genkey >>>` and `# <<< genkey <<<`, the alias form `<server>-<label>` and the key name form with a label (§2.5): a key named, or a block written, by a released version must still be found.
 - The printed lines of S15 (`main identity: opens its UniversalKey`, `identity <N>: ...`, `wallet: bitwarden, one item added (made <TS>)`, `using the archive made at <TS>`, `made <date>`) and the rule that no line pairs an e-mail with a uid.
 - The archive's file and attachment name form `<TS>-<uid>.bck.ukey` (UTC `YYYYMMDDTHHMMSSZ`, `uid` of the main identity, never an e-mail) and the wallet item title form `<TS>-<label>.bck.ukey` (label the pseudo or the full e-mail), `wallet`'s two words `push` and `pull` and `bck-up`'s two words `create` and `load` once released (§2.4). **The 1.4.0 layout (two loose attachments named `<uid>.ukey` and `<uid>.crypt.ukey` on the entry `genkey sealed files`, which genkey no longer reads or writes) was listed here and is dropped on 2026-12-22 (owner, D5: the wallet held nothing from it, the push having failed): that is a `MAJOR`, 2.0.0, and from it `pull` and `load` no longer read it. 2.0.0's own layout (one entry, a dated attachment per backup) was replaced in 2.0.1 by one item per backup (above); the names of 2.0.1 are the frozen ones.**
 - The archive's bytes: `BACKUP_INFO = b"gk/backup/v1"`, the blob magic `GKB1`, its layout (magic, nonce, 8-byte length, ciphertext, tag, the first 24 bytes as associated data), the tar member `archive.json` with `format: 1`.
@@ -1020,7 +1178,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
   byte, the level sizes. They are inside every file; changing one makes every existing file
   unreadable, so a new value is a new version, with the old one still read. Its name and
   place (`.ukey`, `ATCGS_UKEYS`) are names, and moved on 2026-12-01 (owner).
-- The HKDF info strings (`PASSPHRASE_INFO = b"gk/passphrase/v1"`, `CRYPT_INFO = b"gk/crypt/v1"`, `BACKUP_INFO = b"gk/backup/v1"`, and every `gk/…/v1`):
+- The HKDF info strings (`PASSPHRASE_INFO = b"gk/passphrase/v1"`, `CRYPT_INFO = b"gk/crypt/v1"`, `BACKUP_INFO = b"gk/backup/v1"`, `INDEX_INFO = b"gk/index/v1"`, and every `gk/…/v1`):
   they are inside every derived passphrase. Renaming them makes every exported key file
   unreadable. A new derivation gets a new string (`…/v2`), and the old one stays readable.
 - C1's salt string and Argon2id costs.
