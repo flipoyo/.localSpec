@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S17 that every change must keep.
+atCGS, and the security rules S1 to S20 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -67,6 +67,7 @@ except inside the frozen derivation strings of §5.
 | `src/sshKeyGen/cleanup/` | The package of `genkey local-memory-clean-up` (§2.3): `report.py` (`CleanItem`, `CleanReport`, `LocalEnv`, `Seams`), `explore.py`, `clipboard.py` (places 1 and 2), `files.py` (places 3 to 5), `history.py` (place 8), `__init__.py` (`clean_up`, places 6 and 7) | Imports `keygen` and `gitcrypt`, never the reverse, so atCGS can still vendor `keygen.py` whole; asks no secret |
 | `src/sshKeyGen/archive.py` | `ArchiveError`, `ArchiveInfo`, `pack_store`, `unpack_store`, `archive_info`, `archive_name`, `check_pseudo`, `default_pseudo`, `ARCHIVE_SUFFIX` (§2.4 A2) | The sealed archive of the whole store. Imports `keygen` and `cleanup.report.safe_text`, never the reverse |
 | `src/sshKeyGen/secret.py` | `read_secret`, `wipe`, `is_tmpfs`, `adopt_from_wallet`, the three sources (§2.4 A4) | A git-crypt key from the wallet to the crypt store, no file. Imports `keygen`, `gitcrypt`; `wallet` only for types |
+| `src/sshKeyGen/gpg.py` | `GpgError`, `throwaway_home`, `make_key`, `add_user`, `remove_user`, `migrate`, `users`, `unlock`, `RotationReport` (§2.6 I2) | Runs `gpg` and git-crypt's GPG mode in a throwaway home on a tmpfs. Imports `keygen`, `gitcrypt`, never the reverse |
 | `src/sshKeyGen/index.py` | `UkeyIndex`, `HostRecord` (§2.5 H1) | The sealed index of Host records. Imports `keygen`, never the reverse |
 | `src/sshKeyGen/sshconfig.py` | `read_part`, `write_part`, `outside_part`, the marks (§2.5 H2) | genkey's marked part of `~/.ssh/config`. Imports `keygen`, never the reverse |
 | `src/sshKeyGen/deploy.py` | `deploy`, `adopt`, `record`, `block_text`, `short_host`, `DeployLine` (§2.5 H3) | Imports `keygen`, `index`, `sshconfig` |
@@ -107,7 +108,7 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`, `deploy`, `adopt`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`, `--level`, `--host`, `--deploy`, `--dry-run`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`, `deploy`, `adopt`, `gpg-create`, `gpg-list`, `crypt-add-user`, `crypt-remove-user`, `crypt-migrate`, `crypt-users`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`, `--gpg`, `--public-key`, `--no-rotate`, `--level`, `--host`, `--deploy`, `--dry-run`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
 | **The files written** (and, for `local-memory-clean-up`, the two last lines of its output, which a script may read) | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
 
@@ -175,11 +176,11 @@ copy to your wallet: <the files changed since DATE, or "all">
 ```
 
 `<directory>` is `~/.cgs/.ukey` or `$ATCGS_UKEYS`, printed with `~`. KIND is `ukey` (`*.ukey`
-that is not `*.crypt.ukey` or `*.id.ukey`), `crypt` (`*.crypt.ukey`), `id` (`*.id.ukey`, the index of §2.5) or `bak` (`*.bak`); other files are not
+that is not `*.crypt.ukey`, `*.id.ukey` or `*.gpg.ukey`), `crypt` (`*.crypt.ukey`), `id` (`*.id.ukey`, the index of §2.5), `gpg` (`*.gpg.ukey`, §2.6) or `bak` (`*.bak`); other files are not
 listed. SIZE is bytes, MODE four octal digits, CHANGED local time `YYYY-MM-DD HH:MM`. The
 `warning:` lines come only when the condition holds (each file with a wrong mode: 0600 expected
 for a file, 0700 for the directory), the `note:` line only when `n` is 2 or more. The wallet list
-holds the `ukey`, `crypt` and `id` files only, never a `bak` (D2); with `--since`, only those whose
+holds the `ukey`, `crypt`, `id` and `gpg` files only, never a `bak` (D2); with `--since`, only those whose
 CHANGED is on or after that date, and its header reads `copy to your wallet: changed since DATE`;
 nothing to copy prints `  none`. No sealed file in the folder, or no folder: print
 `store: <directory>`, then `none yet: no sealed file here. Make the first with: genkey create --email EMAIL --universal`,
@@ -1105,6 +1106,112 @@ line; a failing index open or save during them is a stderr line `genkey: the Hos
 (the member name rule reads the uid before `.id`; the owner's index is opened with `blob_open(INDEX_INFO)`, another identity's is packed only if an `--email` opens it, as D4 of 2.4); `identity list` never lists the index as another
 identity's file; `tests/test_e2e_hostkeys.py` runs `adopt`, `bck-up create --to-wallet`, then `load --from-wallet --deploy --host <host>` in a second temporary `HOME` against `tests/fakes/bw`, and reads the blocks back.
 
+### 2.6 git-crypt in GPG mode (frozen 2026-12-22, ticket GitCryptGpg, I1 and I2)
+
+genkey makes a GPG key for a **repository**, keeps its secret half in a sealed file of its own, and runs git-crypt's GPG mode with it, so a
+repository is unlocked by its GPG users and no shared key file is needed on a host. The code and the documents say person or account and
+repository, nothing else. Owner's answers: D1 the GPG secret key has its own file `<uid>.gpg.ukey` (not the crypt store, which holds git-crypt's
+symmetric keys), purpose `gk/gpg/v1`, kind `gpg`, one record per repository, never of a git-provider account; D2 removal is the user's file and a
+rotation (`--no-rotate`: the file only); D3 release `MINOR`. Exit status as §2.1.
+
+**The file** `~/.cgs/.ukey/<uid>.gpg.ukey` (or `$ATCGS_UKEYS`) is a blob (A1) sealed under `GPG_INFO = b"gk/gpg/v1"`, never opening as another sealed file and no
+other opening as it. Its JSON, in `sort_keys` order, one entry per repository `OWNER/NAME`; a reader keeps and writes back any field it does not know:
+
+```json
+{"v": 1, "keys": {"OWNER/NAME": {"keyid": "<16 hex>", "fingerprint": "<40 hex>", "created": "YYYY-MM-DD",
+  "secret": "<base64 of the exported secret key>", "public": "<base64 of the public key>",
+  "users": {"<fingerprint>": "<base64 of that user's public key>"}}}}
+```
+
+**I1, in `keygen.py`** (L1; the only edit of `keygen.py` of this ticket):
+
+```python
+GPG_INFO: bytes = b"gk/gpg/v1"
+GPG_SUFFIX: str = ".gpg.ukey"
+@dataclass(frozen=True) class GpgRecord:
+    keyid: str; fingerprint: str; created: str; secret: bytes = field(repr=False); public: bytes = b""; users: Mapping[str, bytes] = field(default_factory=dict)
+KeyGen.gpg_path() -> Path                                   # <store>/<uid>.gpg.ukey
+KeyGen.gpg_names() -> list[str]                             # sorted repository names; [] when there is no file
+KeyGen.gpg_get(name: str) -> GpgRecord                      # KeyGenError(f"no GPG key for {name} in this store") if absent
+KeyGen.gpg_put(name: str, record: GpgRecord, *, replace: bool = False) -> Path   # refuses a held name unless replace (replace only adds a user's public key); S5 writing
+KeyGen.crypt_remove(name: str) -> bool                      # drops the symmetric key of `name` from the crypt store (True if it held one); the old file is kept as .bak; the file never shrinks
+store_files(): kind "gpg" for *.gpg.ukey (before the plain *.ukey test)
+```
+
+`archive.py` (the member name rule reads the uid before `.gpg`; the owner's file is opened with `blob_open(GPG_INFO)`), `identity.py` (`others` never lists it) and
+`cleanup/files.py` (recognised by name as a sealed-file copy) learn the kind exactly as they learned `id`; it travels in the archive and the wallet round trip unchanged.
+
+**I2, in the new `src/sshKeyGen/gpg.py`** (L2; imports `keygen` and `gitcrypt`, never the reverse):
+
+```python
+class GpgError(KeyGenError): ...
+@contextmanager
+def throwaway_home(*, base: Path | None = None) -> Iterator[Path]: ...   # S19
+def make_key(name: str) -> GpgRecord: ...        # gpg --batch --pinentry-mode loopback --passphrase "" --quick-generate-key "<name>" default default never, in a throwaway home; no passphrase (S18)
+def add_user(work_tree: Path, record: GpgRecord, *, public: bytes | None = None) -> str: ...     # git-crypt add-gpg-user; the user is `record` (public None) or the given public key; returns the fingerprint
+def users(work_tree: Path) -> list[str]: ...    # sorted fingerprints from .git-crypt/keys/default/0/<fingerprint>.gpg
+@dataclass(frozen=True) class RotationReport: removed: str; remaining: tuple[str, ...]; rotated: bool
+def remove_user(work_tree: Path, record: GpgRecord, fingerprint: str, *, rotate: bool = True) -> RotationReport: ...
+def migrate(work_tree: Path, record: GpgRecord, symmetric_key: bytes, publics: Sequence[bytes] = ()) -> RotationReport: ...
+def unlock(work_tree: Path, record: GpgRecord) -> None: ...      # the secret into a throwaway home from stdin; `git-crypt unlock` with no argument; the key is never written to a file
+```
+
+**The rotation, verified with the real tools (git-crypt 0.6.0, gpg 2.2.27, one `GNUPGHOME` per person) before it was frozen.** `remove_user(..., rotate=True)`:
+1. **Refuse before any change** (`GpgError`, nothing written): the folder is no git work tree; `git status --porcelain` is not empty (uncommitted or staged changes); the repository is locked (`<name> is locked: unlock it first with genkey crypt-unlock`); `<fingerprint>` is not a user (`<fingerprint> is not a user of <name>`); no user would remain (`<name> would have no user: nothing changed`); a remaining user's public key is neither the record's own nor in `record.users` (`the public key of <fingerprint> is not held: give it with crypt-add-user --public-key FILE first`); no tmpfs.
+2. `git rm -r -q .git-crypt/keys/default/0`: **every** user file, because `git-crypt add-gpg-user` silently skips a user whose file exists, so a left-in file stays encrypted to the old key.
+3. Move `.git/git-crypt` aside (kept until the end), then `git-crypt init`: a new repository key and the filter reset.
+4. `git-crypt add-gpg-user <fingerprint>` for each remaining user, in a throwaway home holding their public keys (it commits each file itself).
+5. `git add --renormalize .`, then one commit `rotate the key and remove a user`. The working tree stays unlocked with the new key; any relock timer is unchanged.
+6. On any failure after step 1: the old `.git/git-crypt` is put back, the index and tree are restored to the commit they were at, and the error is raised.
+
+Verified outcome: a fresh clone unlocks for each remaining user and **not** for the removed one; the removed user, with their own key, still reads **old commits**. `rotate=False` does step 1's refusals and removes only that user's file, then one commit `remove a user`. `migrate`: unlock with `symmetric_key`, the same steps 2 to 5 with the users `record` plus each `publics` entry (no user removed), then the caller drops the symmetric key (`crypt_remove`); verified: the old symmetric key no longer unlocks the new head and the new user does.
+
+**The commands:**
+
+```
+genkey gpg-create [REPO] --email E [--password-fd N] [--name OWNER/NAME]
+genkey gpg-list --email E [--password-fd N]
+genkey crypt-add-user REPO (--gpg KEYID | --public-key FILE) --email E [--password-fd N] [--name OWNER/NAME]
+genkey crypt-remove-user REPO --gpg KEYID [--no-rotate] --email E [--password-fd N] [--name OWNER/NAME]
+genkey crypt-migrate REPO [--public-key FILE ...] --email E [--password-fd N] [--name OWNER/NAME]
+genkey crypt-users REPO --email E [--password-fd N] [--name OWNER/NAME]
+genkey crypt-unlock / crypt-run REPO ...     # with no symmetric key in the crypt store but a record in the gpg file, unlock by the GPG key
+```
+
+`REPO` is a work tree, `.` by default; the name is `OWNER/NAME` from `origin` or `--name`, as the crypt commands. The master password is asked once (S6). `KEYID` is a key id or a fingerprint (hex, any case). Printed, to stdout:
+
+```
+gpg-create:       created a GPG key for <OWNER/NAME>
+                  fingerprint <40 hex digits>
+                  public key (give it to whoever adds you):
+                  <the armored public key>
+gpg-list:         <OWNER/NAME>  <fingerprint>  <YYYY-MM-DD>      (one line per repository; none: "no GPG key in this store")
+crypt-add-user:   added <fingerprint> to <OWNER/NAME>
+crypt-remove-user: removed <fingerprint> from <OWNER/NAME>
+                  rotated the repository key: <n> user(s) remain, every file re-encrypted, committed
+                  warning: <fingerprint> keeps anything it already read, and the old history stays readable with the old key: change the secrets inside
+  --no-rotate:    removed <fingerprint> from <OWNER/NAME> (committed)
+                  warning: --no-rotate revokes nothing already granted: the old key still opens the old history and every clone that holds it
+crypt-migrate:    moved <OWNER/NAME> to GPG mode: new repository key, <n> user(s), committed
+                  removed the symmetric key of <OWNER/NAME> from the crypt store
+                  warning: the old key still opens the old history and any clone that holds it: change the secrets inside
+crypt-users:      <fingerprint>            (one per user; <fingerprint>  (this store) for the key of this store; none: "no GPG user")
+```
+
+Refusals (exit 1, before any change): `<OWNER/NAME> already has a GPG key in this store: nothing made`; `<OWNER/NAME> is locked: unlock it first with genkey crypt-unlock`; `<fingerprint> is already a user of <OWNER/NAME>`; `no key <KEYID> for <OWNER/NAME> in this store: give --public-key FILE`; `the public key file holds no usable key`; `<OWNER/NAME> has no GPG key in this store: run genkey gpg-create first`; `<OWNER/NAME> holds no symmetric key in the crypt store: nothing to move`; the rotation refusals of step 1; `no tmpfs folder is available for a GPG key: nothing done`. Neither `--gpg` nor `--public-key` on `crypt-add-user` is a usage error (2). No line holds an address, an e-mail or a uid (S15); a fingerprint is printed, never a key byte.
+
+**Judgements frozen at the G1 review (2026-12-22):**
+- `GitCrypt.unlock_timed(work_tree, key, remain_minutes, *, unlocker=None, ...)` and `GitCrypt.run(work_tree, key, argv, *, unlocker=None, ...)` take an optional `unlocker: Callable[[Path], None]`; when given it replaces the symmetric `GitCrypt.unlock` and `key` is unused. The GPG path of a repository whose crypt store holds no symmetric key calls `unlock_timed(tree, b"", n, unlocker=lambda t: gpg.unlock(t, record))`; the relock, timer and S13 rules are unchanged.
+- `add_user` on a repository git-crypt never touched runs `git-crypt init` first (`gpg-create` then `crypt-add-user` makes a GPG-mode repository); it calls `git-crypt add-gpg-user -n --trusted <fingerprint>` in a throwaway home and **makes one commit itself**, `add a user`, of `.git-crypt` alone, restoring the index and removing the file if that commit fails. It refuses a user already present.
+- `migrate` leaves the repository **unlocked with the new key**; the CLI relocks it unless it was unlocked before the call.
+- A rotation parks the old key in `.git/git-crypt.genkey-old` and removes it on success; **a leftover from a crash refuses the next rotation** with `an earlier rotation left git-crypt.genkey-old in .git: look at it first, nothing changed` (the old key is never lost). On failure the old `.git/git-crypt` is put back.
+- The CLI reads a `--public-key FILE` itself, before the password, to give the `already a user` and `holds no usable key` refusals without running gpg: it takes the armored block (public only) or the binary packets, reads only the **first** packet (a version 4 primary public key, tag 6), computes the fingerprint as SHA-1 of `0x99`, the two-byte length and the body, and refuses a private key block or secret-key packet, a version 3 or 5 key, a partial or indeterminate length, an empty file and a file over 1 MiB (`the public key file holds no usable key`). The **engine re-checks with gpg** (exactly one usable key, not revoked, expired or disabled) before any change, so a file with subkeys or a second key is judged there.
+- `gpg-create` asks the master password twice only when no store file exists (as `crypt-init`) and is the only command that accepts a folder with no `.git`; `crypt-add-user` skips the locked check when `.git-crypt` does not exist yet; the key-stays warning (S10) prints before a GPG unlock as before a symmetric one.
+- The `where` wallet-copy list is `{ukey, crypt, id, gpg}` (it omitted `id` since 2.2.0).
+- Test infrastructure, not public: `tests/test_tutorials.py` lists card `07_gpg_mode.md` in `CARDS`; `tests/conftest.py` fixtures are those of 2.5. Card 07 and `docs/secrets.md` say git-crypt 0.6 or later (verified with 0.6.0; the pixi environment has 0.8.0).
+
+**Tests the frozen text implies:** the gpg file never opens as a UniversalKey, the crypt store, the index or an archive and the reverse; the archive, `where`, `identity list`, the clean-up and the wallet round trip keep it; the real `gpg` and `git-crypt` in temporary repositories, one scratch `GNUPGHOME` per person: add, remove with the rotation (a fresh clone unlocks for the remaining person only, the removed one reads old commits), `--no-rotate`, `crypt-migrate`, a failure in the middle of a rotation restores the old state, `crypt-unlock` by the GPG key, no `gpg-agent` and no throwaway folder left; no secret in any argument or environment value.
+
 ## 3. The compatibility contract with atCGS
 
 A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
@@ -1113,7 +1220,7 @@ A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
 |---|---|
 | C1 | `derive(login, password, profile)` returns atCGS's IDSEED: salt `atCGS/id/v1/<profile>/<login>`, the same Argon2id costs, NFC normalisation |
 | C2 | The KDF profiles are `real` and `test`, with atCGS's costs; `ATCGS_KDF_PROFILE` is honoured |
-| C3 | Every other secret is `HKDF(IDSEED, info = "gk/<purpose>/v1/…")`; the purposes include `passphrase`, `ssh`, `crypt` (the crypt store's own) and `backup` (the archive's own, `gk/backup/v1`, 2026-12-22) and `index` (the index file's own, `gk/index/v1`): atCGS never derives or opens the last three; adding a purpose is no `MAJOR` |
+| C3 | Every other secret is `HKDF(IDSEED, info = "gk/<purpose>/v1/…")`; the purposes include `passphrase`, `ssh`, `crypt` (the crypt store's own) and `backup` (the archive's own, `gk/backup/v1`, 2026-12-22) `index` (the index file's own, `gk/index/v1`) and `gpg` (the GPG file's own, `gk/gpg/v1`): atCGS never derives or opens the last four; adding a purpose is no `MAJOR` |
 | C4 | `KeyGen` can return its keys as objects with `repo`, `role`, `private`, `public` (atCGS's `SshKey` shape) and touch no file |
 | C5 | sshKeyGen imports nothing from atCGS; atCGS will import `sshKeyGen` |
 | C6 | `tests/vectors.toml` (login, password, profile `test` → IDSEED, UID) is checked by both repositories |
@@ -1162,6 +1269,9 @@ something is. Each has a test or a documented check.
 | S15 | **No output line of genkey shows an e-mail beside a uid, and no e-mail is printed where a uid is** (the pairing of an e-mail with its hash is a leak: in a terminal log, a screenshot, a pasted issue). A person is designated by the rank of the `--email` given (`main identity`, `identity 2`), by the `uid` alone, or by the e-mail alone, never both on one line or in one listing; the wallet item title, which holds the e-mail by design, is never printed, and a pulled item is named by its `TS` (`using the archive made at <TS>`). Applies to `bck-up`, `wallet`, `identity list` and every command added later; `genkey where` prints uids only. A test reads every printed line of `bck-up create` and `load` and fails on a line holding both an e-mail and a 64-hex uid |
 | S16 | **The index and deploy** (§2.5). The index file is sealed under `gk/index/v1` with the blob seal, never opens as another sealed file, and is never needed to open a key; it holds addresses, so it is sealed, and no message, listing or log repeats an address, an e-mail beside a uid (S15) or a key byte; genkey writes `~/.ssh/config` only inside its marks, after a backup `config.bak`, never changes a `Host` outside them and never writes the file inside a git work tree; **the one place an address is printed is `create`'s block to paste by hand when `~/.ssh/config` sits in a git work tree (I4)**, and `deploy` refuses before writing anything there (no block, no address in its message); `deploy()` and `adopt()` change the index in memory and the caller saves it once; `deploy` writes keys to disk, says so on stderr before it does, never overwrites a different key file, and asks the master password once through `getpass` or `--password-fd` (S6); the label is checked for its shape only and means nothing to genkey |
 | S17 | **One key, one name.** `universal_add` refuses a key whose fingerprint the UniversalKey already holds under another name, naming that name, before any write, so a key made for one use is never also another's; a file that already holds a key twice still opens |
+| S18 | **The GPG secret key.** It is sealed in `<uid>.gpg.ukey` (`gk/gpg/v1`, blob seal, one record per repository, never of a git-provider account) and in no other file: never in the crypt store or the UniversalKey, a file left behind, an argument, an environment value, a log line or an exception text. It has **no passphrase of its own**: it is made with an empty one and sealed under the master password, which is its only protection, so a stolen file is attacked as a UniversalKey is (S3, the answer of §4); S9 governs a passphrase a person types, and no such passphrase exists, a second one would protect nothing the master password does not |
+| S19 | **The throwaway home.** Any `gpg` or `git-crypt` call that needs a key runs with `GNUPGHOME` on a fresh 0700 folder on a tmpfs (`is_tmpfs`; none: refuse and do nothing); the secret key enters it from stdin only; the folder holds `gpg.conf` with `trust-model always`; at the end, whatever happens, `gpgconf --kill gpg-agent` stops the agent gpg started for it, the files are overwritten and the folder removed (gpg-agent outlives the call otherwise); a `GNUPGHOME` path is no secret |
+| S20 | **Removal and rotation.** `crypt-remove-user` refuses before any change (not a work tree, uncommitted or staged changes, locked, not a user, no user left, a remaining user's public key not held), rotates by the verified sequence of §2.6 and restores the old state on failure; it **never claims a revocation it cannot make**: the removed user keeps what they already read, the old history stays readable with the old key, and old clones keep it, said in every output; `--no-rotate` removes the file only and says it revokes nothing already granted; `crypt-migrate` drops the symmetric key from the crypt store and says the same |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
@@ -1184,6 +1294,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
 
 ## 5. What may never change
 
+- The GPG file: `GPG_INFO = b"gk/gpg/v1"`, the file name `<uid>.gpg.ukey`, the JSON `v: 1` with its `keys` table and the fields of §2.6, one record per repository `OWNER/NAME`.
 - The index format and name: `INDEX_INFO = b"gk/index/v1"`, the file name `<uid>.id.ukey`, the JSON `v: 1` with its `hosts` table and the fields of §2.5, the marks `# >>> genkey >>>` and `# <<< genkey <<<`, the alias form `<server>-<label>` and the key name form with a label (§2.5): a key named, or a block written, by a released version must still be found.
 - The printed lines of S15 (`main identity: opens its UniversalKey`, `identity <N>: ...`, `wallet: bitwarden, one item added (made <TS>)`, `using the archive made at <TS>`, `made <date>`) and the rule that no line pairs an e-mail with a uid.
 - The archive's file and attachment name form `<TS>-<uid>.bck.ukey` (UTC `YYYYMMDDTHHMMSSZ`, `uid` of the main identity, never an e-mail) and the wallet item title form `<TS>-<label>.bck.ukey` (label the pseudo or the full e-mail), `wallet`'s two words `push` and `pull` and `bck-up`'s two words `create` and `load` once released (§2.4). **The 1.4.0 layout (two loose attachments named `<uid>.ukey` and `<uid>.crypt.ukey` on the entry `genkey sealed files`, which genkey no longer reads or writes) was listed here and is dropped on 2026-12-22 (owner, D5: the wallet held nothing from it, the push having failed): that is a `MAJOR`, 2.0.0, and from it `pull` and `load` no longer read it. 2.0.0's own layout (one entry, a dated attachment per backup) was replaced in 2.0.1 by one item per backup (above); the names of 2.0.1 are the frozen ones.**
@@ -1193,7 +1304,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
   byte, the level sizes. They are inside every file; changing one makes every existing file
   unreadable, so a new value is a new version, with the old one still read. Its name and
   place (`.ukey`, `ATCGS_UKEYS`) are names, and moved on 2026-12-01 (owner).
-- The HKDF info strings (`PASSPHRASE_INFO = b"gk/passphrase/v1"`, `CRYPT_INFO = b"gk/crypt/v1"`, `BACKUP_INFO = b"gk/backup/v1"`, `INDEX_INFO = b"gk/index/v1"`, and every `gk/…/v1`):
+- The HKDF info strings (`PASSPHRASE_INFO = b"gk/passphrase/v1"`, `CRYPT_INFO = b"gk/crypt/v1"`, `BACKUP_INFO = b"gk/backup/v1"`, `INDEX_INFO = b"gk/index/v1"`, `GPG_INFO = b"gk/gpg/v1"`, and every `gk/…/v1`):
   they are inside every derived passphrase. Renaming them makes every exported key file
   unreadable. A new derivation gets a new string (`…/v2`), and the old one stays readable.
 - C1's salt string and Argon2id costs.
