@@ -47,7 +47,7 @@ graph LR
 
 ## The command htbs and the twin
 
-- `htbs` runs genkey and ssh through its `Runner`, never through a shell; only when interactive it also imports sshKeyGen (`create`, in its process) inside the function, and lists the file names of `hosts/` in the adminSys-secrets clone, never opening a file and never importing adminSys; it never runs asys, and never runs cgitsync on the host; on X it runs `git clone` (https, the public twin) and, once served, `cgitsync bootstrap` only. — `AdditionalSpecs.md` §6
+- `htbs` runs genkey and ssh through its `Runner`, never through a shell; only when interactive it also imports sshKeyGen (`create`, in its process) inside the function, and never reads adminSys-secrets nor imports adminSys; it never runs asys, and never runs cgitsync on the host; on X it runs `git clone` (https, the public twin) and, once served, `cgitsync bootstrap` only. — `AdditionalSpecs.md` §6
 - ComplexGitSync is used on X only as a library, to check a received STATE: `integrity_mismatches()` empty and `gittree_root` equal to the answer's `merkle_root`. — `AdditionalSpecs.md` §6
 - A bad answer I2 or a bad Merkle root exits 5 and writes nothing in the local space. — `AdditionalSpecs.md` §6
 - `htbs` never opens `~/.cgs/.ukey/`, never reads a secret and never reads adminSys-secrets; the KYC and X's public lines come through genkey. — `AdditionalSpecs.md` §6
