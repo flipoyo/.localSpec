@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S24 that every change must keep.
+atCGS, and the security rules S1 to S25 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -331,6 +331,7 @@ genkey local-memory-clean-up [--explore | --dry-run] [--full] [--file PATH]... [
 | `--dry-run` | prints the plan, key files **with their path**, changes nothing |
 | `--full` | the whole clipboard history of every manager, the whole trash, and every shell history file emptied (bash, zsh, fish, python), instead of the secret-like entries, the key files in the trash and the secret lines; never a trash entry holding another private key (with its `.trashinfo`) nor a manager history whose real path is outside the real home (1.3.1, owner D1 and D3 of LocalMemoryCleanUpCheck) |
 | `--file PATH` (repeatable) | a regular file to clean even if not recognised as key material, or another private key the walk keeps; counts as a hidden key |
+| `--archive-in-wallet FILE` (repeatable) | a leftover backup archive `<TS>-<uid>.bck.ukey` that you say is in your wallet: a real clean opens it with the master password and, if it opens, erases it; `--dry-run` plans it; **with `--explore` a usage error (2)**; see §2.8 |
 | `--repo DIR` (repeatable) | `GitCrypt.lock_all(DIR)`, as `genkey crypt-lock DIR`; DIR must exist (`no such folder`), be a folder, not a symbolic link, and its `realpath` under the real home, else `could-not`, detail `not a folder under your home`; nothing is walked or locked outside home |
 | `--os debian\|rhel` | the system family, `debian` by default, never guessed; it words the install hints only |
 | `--yes` | no confirmation question; ignored with `--explore` and `--dry-run`. It never skips the master password |
@@ -362,6 +363,7 @@ goes on):
 
 ```
 <K> key file(s) out of place (<T> of them in the trash)
+<A> backup archive(s) you say are in your wallet
 --full: <F> shell history file(s), the whole clipboard history and the whole trash will be emptied
 Clean these <N> items? [y/N] 
 ```
@@ -385,7 +387,7 @@ class CleanItem:
     detail: str = "" # the reason, a hint, a count; never a path of a key file, a key, a clipboard text
     key: bool = False   # a hidden key: counted by "hidden keys found"
     kind: str = ""      # for key items: "ssh private key" | "git-crypt key" | "sealed file"
-                        # | "store-named file" | "named file" | "other private key" (named with --file);
+                        # | "store-named file" | "named file" | "backup archive" | "other private key" (named with --file);
                         # a kept other private key has this kind and key=False (1.3.1)
 
 @dataclass
@@ -561,6 +563,7 @@ bytes of a regular file of 1 MiB or less (the size limit does not apply to a *na
 - its first bytes are `-----BEGIN RSA PRIVATE KEY-----`, `-----BEGIN EC PRIVATE KEY-----` or `-----BEGIN DSA PRIVATE KEY-----`, and its name starts with `id_` or a `<its name>.pub` sits beside it: kind `ssh private key`;
 - it starts with the 12 bytes `\x00GITCRYPTKEY`: `git-crypt key` (**not** `\x00GITCRYPT\x00`, which is an encrypted repository file and is never matched);
 - it starts with `CGSG`: `sealed file`;
+- its name ends `.bck.ukey` (a backup archive of `bck-up create`): `backup archive`, **tested before the next line** and never a sealed-file copy (§2.8);
 - its name ends `.ukey`, `.ukey.bak` or `.crypt.ukey`: `store-named file`;
 - it is named with `--file`: `named file`.
 
@@ -854,7 +857,7 @@ class GitCrypt:
 - **`cancel_relock(work_tree)`** stops this repository's systemd timer (`systemctl --user stop genkey-relock-<h>.timer genkey-relock-<h>.service`) and its helper (by the pid file, only after the command-line marker check), removes the pid file, and returns whether one existed. It never raises for an absent timer.
 - **`crypt-run` and the fallback timer (frozen 2026-12-22).** `crypt-run` sets the fallback timer (`schedule_relock`, default 60 minutes) **only** for a repository it finds locked, before it starts the command; a repository found open gets none and is left open. When the command ends, whatever its exit, `crypt-run` calls `cancel_relock` **when, and only when, the repository is locked again** (`not is_unlocked`): a relock that was skipped for uncommitted changes keeps the timer as the safety net that will close it later. Failures in this step are swallowed and never change the exit status. A timer that could not be set is a stderr warning, not a refusal.
 
-**A6, identities, in the new `src/sshKeyGen/identity.py`** (imports `keygen` and `gitcrypt`; read-only: writes nothing, runs no program):
+**A6, identities, in the new `src/sshKeyGen/identity.py`** (imports `keygen` and `gitcrypt`; read-only: writes nothing, runs no program). *Identity here means an e-mail with its master password, never a git identity* (the command keeps the name `genkey identity list`; owner, 2026-12-23):
 
 ```python
 @dataclass(frozen=True) class KeyView:      name: str; target: str; created: str    # key name; target = the third `_` part of the name (forge or host, "" if none); created = "YYYY-MM-DD", the day the identity's UniversalKey file last changed (UTC): the store keeps no per-key date, so every key of an identity shows the same day
@@ -1374,6 +1377,81 @@ agent, per name:
 
 **Tests the frozen text implies:** the refusals; a fixed clock for every date; a fake runner for `temp.py`; for `tempagent.py` and the end-to-end test the **real** `ssh-agent`, `ssh-keygen`, `ssh-add` and `ssh -F <config> -G <alias>` in a temporary folder with `SSH_AUTH_SOCK` unset, every agent started killed by its pid at the end of the test (no agent, socket or folder left); `ssh -G` names that repository's key only; after `revoke` or `expire` `ssh-add -l` against the socket no longer shows the key, an agent with no key is stopped; a second `agent` run reuses the agent; a stale socket is replaced; a hand-made key is listed and served; the dry run's bash is run by the test and gives the same layout; a grep of `temp.py`, `tempagent.py`, `docs/temp-keys.md` and the card finds no word of a profile, a twin, an account rule or a login.
 
+### 2.8 The typed git-crypt refusal and the leftover archive (frozen 2026-12-23, ticket FinalCleanup, F1 to F3)
+
+Owner's answers: D1 the typed flag is set from a table of git-crypt's refusal texts, in one place; D2 the option is `--archive-in-wallet FILE`; D3 a leftover backup archive found by the walk, with no option, is **kept and said** (it was removed as a
+sealed-file copy until 2.5.0, which could destroy the only backup); D4 an erased archive counts in `hidden keys found`, one per file; D5 the archive must open with the master password before it is erased; D6 release `MINOR` (2.6.0). A2 (the wallet
+names are imported directly in `__init__.py`, with no `try/except ImportError`) and A3 (the sentence on the word identity, in §2.4 A6 and `docs/secrets.md`) are not interfaces and need no freeze beyond this line. Exit status as §2.1 and §2.3.
+
+**What the real tools said (2026-12-23; git-crypt 0.6.0 and 0.8.0, in temporary repositories, `HOME` and `GNUPGHOME` in a temporary folder; the two versions gave the same texts and the same status, 1, for every refusal):**
+`git-crypt unlock -` **reads the key from standard input in both versions** (a good key: status 0), so no installed version needs the file fallback of S10. The refusals, on stderr:
+
+| Case | Text (stderr) | `stdin_unsupported` |
+|---|---|---|
+| standard input closed | `git-crypt: I/O error: basic_filebuf::underflow error reading the file: Bad file descriptor` | **true** |
+| standard input a directory | `git-crypt: I/O error: basic_filebuf::underflow error reading the file: Is a directory` | **true** |
+| a git-crypt that does not take `-` as standard input (not installed here; the tool's text for an unreadable key file, naming `-`) | `Error: -: unable to read key file` | **true** |
+| garbage or empty input | `Error: -: not a valid git-crypt key file` (then two lines about `migrate-key`) | false |
+| a key of another repository | `git-crypt: error: encrypted file has been tampered with!`, then `Error: 'git checkout' failed` and `git-crypt has been set up but existing encrypted files have not been decrypted` | false |
+| a repository with uncommitted changes | `Error: Working directory not clean.` | false |
+| a repository with no GPG user for you, no key given | `Error: no GPG secret key available to unlock this repository.` | false |
+
+(After a wrong key the tool leaves the filter set up and the file deleted from the work tree: a caller that unlocked must still lock again, as `adopt_from_wallet` does.)
+
+**F1, in `gitcrypt.py`** (L1; the class and the one table, nothing else in the package matches a word of an error text):
+
+```python
+class GitCryptError(KeyGenError):
+    stdin_unsupported: bool                                   # False unless the tool said it cannot read the key from standard input
+    def __init__(self, message: str = "", *, stdin_unsupported: bool = False) -> None: ...   # the flag survives `raise ... from`
+
+STDIN_REFUSALS: tuple[str, ...] = (
+    "-: unable to read key file",
+    "I/O error: basic_filebuf::underflow error reading the file",
+)
+def _is_stdin_refusal(stderr: str) -> bool: ...   # True when any entry of STDIN_REFUSALS is in the full stderr text (case sensitive, before any truncation)
+```
+
+`_run` sets `stdin_unsupported=_is_stdin_refusal(<full stderr>)` **only** for the command `git-crypt unlock -` and only for a non-zero status; every other command, and every other failure of that one, leaves it `False`. `secret._unlock` takes the tmpfs
+fallback of S10 **if and only if** `exc.stdin_unsupported`, and re-raises otherwise; it reads no text.
+
+**F2, in `cleanup/report.py` and `cleanup/files.py`** (L3; `cleanup/` imports `keygen` and `gitcrypt`, never `archive`):
+
+```python
+@dataclass(frozen=True)
+class CleanOptions:                                           # existing fields unchanged
+    archives: tuple[Path, ...] = ()                           # the files named with --archive-in-wallet
+    check_archive: Callable[[Path], str] | None = None        # "" when the file opens as an archive with the requester's master password, else a short reason; None under --dry-run
+
+files.ARCHIVE_SUFFIX = ".bck.ukey"
+files.ARCHIVE_KIND = "backup archive"
+files.ARCHIVE_KEPT_DETAIL = "backup archive: not touched (name it with --archive-in-wallet once it is in your wallet)"
+files.ARCHIVE_UNOPENED_DETAIL = "backup archive: not opened by this master password: kept"
+files.ARCHIVE_PLAN_DETAIL = "a real run opens it with your master password first"
+```
+
+- `key_kind(path)` returns `ARCHIVE_KIND` for a regular file whose name ends `ARCHIVE_SUFFIX`, before the `.ukey` name test. The walk (place 4) turns such a file into **one `kept` item**, `key` false, `kind` `ARCHIVE_KIND`, detail `ARCHIVE_KEPT_DETAIL`, never counted in `hidden keys found` nor in the confirmation, never overwritten, with or without `--full`; one in a proper place or the wallet is treated as before.
+- Each path of `options.archives` is judged like a `--file` (a regular file, not a symbolic link, parent resolved with `realpath`, under home, `/tmp` or the runtime folder else `could-not` / `outside this home`, not a proper place or the wallet, not tracked by git or one whose tracking it cannot tell) **and** its name must end `ARCHIVE_SUFFIX`
+  (else `could-not`, detail `not a backup archive: its name must end .bck.ukey`). Then: with `check_archive` **None** (`--dry-run`) the item is `would-clean`, `key` true, kind `ARCHIVE_KIND`, detail `ARCHIVE_PLAN_DETAIL`; with a `check_archive` the planning pass and the real pass call it:
+  a non-empty answer makes a `kept` item, `key` false, detail `ARCHIVE_UNOPENED_DETAIL` (the reason is never printed); an empty answer makes `would-clean` and, in the real pass, an erase like any key file (overwritten once, then unlinked), `key` true, **counted as one hidden key**.
+- **`--file PATH` never erases a backup archive**: a `--file` that names a `*.bck.ukey` gives the same `kept` item (`ARCHIVE_KEPT_DETAIL`), because the old name rule would otherwise erase it; only `--archive-in-wallet` does, after the archive opens (frozen at the G1 review, 2026-12-23).
+- `CleanOptions` exists in `cleanup/__init__.py` (the one the package exports and `cli` builds) and, as an unused twin, in `cleanup/report.py`; both carry `archives` and `check_archive` (the twin may be removed in a later patch).
+- The confirmation gains, after its first line and before the `--full` line, `<A> backup archive(s) you say are in your wallet`, only when `<A>` (the `would-clean` items of kind `ARCHIVE_KIND`) is not zero; `<K>` no longer counts those items; `<N>` counts them. The `not promised` block, the two last lines and every other option and text are unchanged; the wallet is never touched or asked.
+
+**F3, in `cli.py`** (L2, the only owner of `cli.py` and `__init__.py`):
+
+```
+genkey local-memory-clean-up [... existing options ...] [--archive-in-wallet FILE]...
+--archive-in-wallet FILE   a leftover backup archive (<TS>-<uid>.bck.ukey) that you say is in your wallet: a real clean opens it with your master
+                           password and, if it opens, erases it; genkey never asks the wallet. Without this option an archive is kept. Repeatable.
+```
+
+`--archive-in-wallet` with `--explore` is a usage error (2): `--archive-in-wallet goes with a real clean or --dry-run, not --explore`. `_check_requester(args) -> str | None` keeps its signature and, when it accepts, leaves the opened `KeyGen` in `args.requester_kg` (never printed or logged); `cli` builds
+`check_archive(path) -> str` from it (reads the file, at most 256 MiB, and calls `archive.archive_info(kg, sealed)`; `""` when it returns, else the first line of the `ArchiveError`) and passes it, with the `Path`s of the option, in `CleanOptions`. Without a real clean `check_archive` is `None`.
+Printed lines hold no e-mail beside a uid (S15) and no path (a path only under `--dry-run`, as for every key file).
+
+**Tests the frozen text implies:** `secret._unlock` takes the fallback exactly when the flag is true: a fake runner whose text for a wrong key holds the word `stdin` does **not**; one with each `STDIN_REFUSALS` text does; the real tool shows `false` for a wrong key and for garbage, and `true` for a closed standard input (`unlock -` run with `<&-`); an archive made by `bck-up create --out` is kept by a real clean without the option; with the option and the right master password it is erased and counted, and with a wrong password, another person's archive, a file that is no archive, a link, a git-tracked file, a path in the store or outside home it is kept or refused and nothing is removed; `--explore` with the option is 2; `--dry-run` asks no password and plans it; a runner that fails on any `bw` proves the wallet is never called; the two last lines are unchanged.
+
 ## 3. The compatibility contract with atCGS
 
 A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
@@ -1424,7 +1502,7 @@ something is. Each has a test or a documented check.
 | S8 | A flipped bit and a wrong password are refused; no private key appears in clear in the store; two stores of one user differ |
 | S9 | A key-file passphrase typed by a person has at least 8 characters, is asked twice, is never empty, and never equals the master password |
 | S10 | A git-crypt key leaves the crypt store only on `git-crypt`'s stdin; if git-crypt cannot read stdin, in a 0600 file in a fresh 0700 directory, removed whatever happens. It is in no argument, environment value, log line, exception text or file left behind. An unlocked repository holds the key in `.git/git-crypt/keys/default` until `genkey crypt-lock`, and a session on a host ends with it. `crypt-unlock` warns, before it runs, that the key stays there until `crypt-lock` (always: genkey cannot know whose machine it is; the relock is S13) |
-| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git or one whose tracking it cannot tell; resolves a `--file` parent with `realpath` and works on that path; walks only the real home, `/tmp` and the runtime folder (the last two for the user's own files only) and never locks outside the real home; runs no program named by a repository's config (a `--repo` or `crypt-lock` repository whose local config has a filter other than git-crypt's own, `core.fsmonitor`, a hooks path, `core.sshCommand`, pager, editor, askPass, `diff.external`, a textconv, a credential helper, an alias or an include is skipped, `its git configuration runs a program (filter): not locked`, read with `git config --local --null --list` before any `git status` or lock); never overwrites a file with several names; prints every filesystem text through `safe_text`; never touches a proper place or the wallet's data; removes by default no private key but an ssh key (OpenSSH, or a PEM RSA, EC or DSA key named `id_*` or with a `.pub` beside it), a git-crypt key or a sealed-file copy, any other private key being kept, uncounted and pathless outside `--dry-run`, and removed only when named with `--file`; never removes a clipboard manager history outside the real home; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
+| S11 | `local-memory-clean-up` (§2.3) removes nothing outside the places of its list; never follows a symbolic link; never removes a file tracked by git or one whose tracking it cannot tell; resolves a `--file` parent with `realpath` and works on that path; walks only the real home, `/tmp` and the runtime folder (the last two for the user's own files only) and never locks outside the real home; runs no program named by a repository's config (a `--repo` or `crypt-lock` repository whose local config has a filter other than git-crypt's own, `core.fsmonitor`, a hooks path, `core.sshCommand`, pager, editor, askPass, `diff.external`, a textconv, a credential helper, an alias or an include is skipped, `its git configuration runs a program (filter): not locked`, read with `git config --local --null --list` before any `git status` or lock); never overwrites a file with several names; prints every filesystem text through `safe_text`; never touches a proper place or the wallet's data; removes by default no private key but an ssh key (OpenSSH, or a PEM RSA, EC or DSA key named `id_*` or with a `.pub` beside it), a git-crypt key or a sealed-file copy (**a backup archive `*.bck.ukey` is no sealed-file copy: it is `kept`, uncounted, `backup archive: not touched (name it with --archive-in-wallet once it is in your wallet)`, and erased only when named with `--archive-in-wallet` and opened by the master password, §2.8**), any other private key being kept, uncounted and pathless outside `--dry-run`, and removed only when named with `--file`; never removes a clipboard manager history outside the real home; empties a whole shell history file only with `--full`; prints no secret (key content, a history line unmasked, a clipboard's text) and no path of a key file except under `--dry-run`; asks nothing for `--explore` and `--dry-run`, and for a real clean only the master password, read with `getpass` or `--password-fd` and checked by opening this machine's UniversalKey, never in an argument; puts no clipboard text or history line in an argument; and with `--dry-run` or `--explore` changes nothing (tested by comparing the tree before and after) |
 | S12 | `bck-up create`, `bck-up load`, `wallet push` and `wallet pull` (§2.4) send and restore **sealed files only** (`<uid>.ukey`, `<uid>.crypt.ukey` and any sealed kind added later), packed in one archive sealed again under the main identity (`gk/backup/v1`), never the master password, a passphrase, a plain key, `~/.ssh/config` or a `.bak`; genkey holds no secret of the wallet: the `bw` session is the one the tool already has open (`BW_SESSION`, inherited unchanged, never asked, stored, printed, set or put in an argument, so S6 is kept); sealed bytes reach `bw` only through a 0600 file in a fresh 0700 `tempfile.mkdtemp` folder (under `~/snap/bw/common/` for a snap `bw`) removed whatever happens, never in an argument, a log line, an exception text or a file left behind; `create` opens the main UniversalKey with the e-mail and password **before** any `bw` call or file, so a typo seals nothing; a store file the main password does not open is packed only when another `--email` opens it; `load` checks the whole archive (opens, the members only sealed-file names, no path, link, second copy or extra member, the own identity's files open) **before the first write**, writes each file atomically 0600 in a 0700 folder, never inside a git work tree, and refuses a differing file unless `--force`, which keeps the old one as `.bak`; a push makes one new item per archive, refuses an existing title, and on failure deletes (`--permanent`) only the item it just made, never another item; a wallet name is a bare file name; a `bw` error shows one line of its stderr through `safe_text`, never its stdout; the archive file is written only where it is asked (`--out` or the current folder), never inside the store folder or a git work tree and never over an existing file; nothing runs `bck-up create`, `wallet push` or `wallet pull` by itself; `identity list` is read-only and prints no key bytes, fingerprint or path |
 | S13 | **A repository is closed by default.** `crypt-unlock` always relocks: after 5 minutes, or the minutes of `--remain` (1 to 1440), by a `systemd-run --user` timer, or a detached helper where it is absent; the relock is `genkey crypt-lock <repository>`, which never passes `--force`, so a tree with uncommitted changes stays open and is named; a second `--remain` on one repository replaces its timer and prints the new end time; `crypt-run` unlocks, runs the command with the caller's environment, input and folder unchanged, and relocks in a `finally` whatever the exit, exiting with the command's status, and leaves a repository that was already unlocked as it found it; if no relock can be scheduled the repository is locked again at once; the timer, the helper and their arguments hold no secret; `crypt-unlock` always warns on stderr that the key stays in `.git/git-crypt/` until the printed time or `genkey crypt-lock` (S10); a reboot ends a helper, and `genkey crypt-lock` is then the only way to close; `crypt-run` cancels the fallback timer it set only when the repository is locked again, so a skipped relock keeps its timer; the systemd command carries the caller's `PATH` (not a secret) so `git-crypt` is found |
 | S14 | **A git-crypt key from the wallet never rests on a filesystem.** `crypt-add --from-wallet` reads it from the wallet tool's stdout into a `bytearray`, gives it to `git-crypt` on stdin, seals it in the crypt store and overwrites the buffer, in a `finally`; the only file allowed is S10's fallback, and only on a `tmpfs`, else the command refuses and does nothing; no file of the key appears in the home or temporary folders; the repository is closed again at the end and a failure relocks it; every refusal (name held, repository already unlocked, item or attachment missing or ambiguous) comes before the first change; the master password is read with `getpass` or `--password-fd` and never from a clipboard, and `docs` tells a person with no wallet connection to type it or use the wallet's auto-type; Python cannot promise that no `str` copy, swap page or core dump holds a secret, and `docs` says so and asks the host for encrypted swap |
@@ -1438,6 +1516,7 @@ something is. Each has a test or a documented check.
 | S22 | **End and revocation.** The lifetime is 1 minute to 30 days (default 12 hours) and the end date is `now + lifetime`; `ssh-add -t` never exceeds the time left; **`revoke` and `expire` take a key out of its agent before they delete its files** and stop that agent when the removal fails or no key is left, so a revoked key is never served; they remove local files only and **always say that the public key stays registered at the provider until the caller removes it there**, and never claim otherwise; `meta.toml` stays as the reminder |
 | S23 | **The agent.** One `ssh-agent` per name at `<dir>/<name>.sock` (a path over 100 bytes refused before any write); a live agent is reused, a stale socket and pid file replaced, a socket file that is not a socket refused; a process is signalled only after its `/proc/<pid>/cmdline` names `ssh-agent` and the socket; genkey never reads or uses the caller's own `SSH_AUTH_SOCK` or agent; the `ssh_config` lines go to the output or to a file given with `--ssh-config`, never to `~/.ssh/config` and never inside a git work tree |
 | S24 | **No network, no vocabulary.** `genkey temp` holds no provider token and makes no network call; it prints the public key and the repository and the caller registers it; `--name` is an opaque label that genkey never interprets; there is no built-in owner (`--owner` or `GENKEY_TEMP_OWNER`, else a bare name is refused); no code, message or document of it holds a word of a profile, a twin, an account rule or a login; no output line pairs an e-mail with a uid (S15) |
+| S25 | **No module reads a word of an error text.** What a caller needs to know about a refused git-crypt call is a typed field of the error, `GitCryptError.stdin_unsupported`, set in **one** function of `gitcrypt.py` from a table of the tool's own refusal texts (§2.8); a wrong key, a damaged key and a locked tree never set it; no other module matches a word of an error text to choose what to do |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
