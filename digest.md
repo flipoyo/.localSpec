@@ -50,9 +50,10 @@ graph LR
 - `htbs` runs genkey and ssh only, each through its `Runner` and never through a shell; it never runs asys, and never runs cgitsync, on X or on the host. — `AdditionalSpecs.md` §6
 - ComplexGitSync is used on X only as a library, to check a received STATE: `integrity_mismatches()` empty and `gittree_root` equal to the answer's `merkle_root`. — `AdditionalSpecs.md` §6
 - A bad answer I2 or a bad Merkle root exits 5 and writes nothing in the local space. — `AdditionalSpecs.md` §6
-- `htbs` never opens `~/.cgs/.ukey/` and never reads a secret; X's public lines come through genkey. — `AdditionalSpecs.md` §6
+- `htbs` never opens `~/.cgs/.ukey/`, never reads a secret and never reads adminSys-secrets; the KYC and X's public lines come through genkey. — `AdditionalSpecs.md` §6
 - The GATE is a bare ssh alias, never an address, and `htbs` sends it nothing but `tw-connect NAME`. — `AdditionalSpecs.md` §6
-- `tw-connect` exits 0 served, 2 a problem on X, 3 registration needed, 5 the GATE refused, timed out or answered badly. — `AdditionalSpecs.md` §4.1
+- `tw-connect` exits 0 served, 2 a problem on X, 3 registration needed, 4 transferred (no GATE for X), 5 the GATE refused, timed out or answered badly. — `AdditionalSpecs.md` §4.1
+- The KYC comes before any GATE and asks no password: no ukey, or no adminSys-secrets key and no GATE given, and htbs asks no GATE and transfers the twin to `transfer/PREFIX-NAME`. — `AdditionalSpecs.md` §5
 - `__init__.py` exports `__version__` alone and imports no module; every subprocess goes through a `Runner` that tests replace. — `AdditionalSpecs.md` §4.2
 - Every HTBS document is TOML, never JSON or YAML; a class that reads one carries `from_dict`, `to_dict` and its TOML reader, and what htbs writes is rendered by `LocalSpace`. — `AdditionalSpecs.md` §4.3
 - `i` only grows: htbs reads it from the answer and never makes, sets or lowers it. — `AdditionalSpecs.md` §5

@@ -133,7 +133,8 @@ and lists its commands.
 |---|---|
 | 0 | served |
 | 2 | a problem on X: a bad NAME or option, no GATE alias, the local space, genkey |
-| 3 | registration needed: no ukey, or a key the GATE does not know |
+| 3 | registration needed: a ukey with no public line, or a key the GATE does not know |
+| 4 | transferred: no GATE for X (KYC: no ukey, or no adminSys-secrets key and no GATE given); the twin's public repository is printed |
 | 5 | the GATE refused, timed out, or answered badly (a bad answer I2 or a bad Merkle root) |
 
 ### 4.2 The modules
@@ -142,8 +143,8 @@ and lists its commands.
 |---|---|
 | `names.py` | `PipelineRecord`, `TwinName`, `TwinState`, `TwinNameError`, `NAME_PATTERN`, `PIPELINE_TOML` |
 | `local.py` | `LocalSpace`, `CgsParts`, `LocalSpaceError`, `LOCAL_PATTERN`, `REPO_ID_PATTERN`, `STATE_PATTERN` |
-| `whois.py` | `Whois`, `WhoisError`, `Runner`, `run`, `GENKEY`, `WHERE_TIMEOUT`, `PUBLIC_KEY_PATTERN` |
-| `connect.py` | `TwConnect`, `GateSession`, `Answer`, `AnswerError`, `Refused`, `RegistrationRequest`, `check_state`, `EXIT_SERVED`, `EXIT_USAGE`, `EXIT_REGISTER`, `EXIT_GATE`, `SSH_TIMEOUT`, `CONNECT_TIMEOUT`, `GATE_ALIAS_PATTERN` |
+| `whois.py` | `Whois` (`ask`, `kyc`, `keys`, `has_crypt`), `WhoisError`, `Runner`, `run`, `GENKEY`, `WHERE_TIMEOUT`, `PUBLIC_KEY_PATTERN` |
+| `connect.py` | `TwConnect`, `GateSession`, `Answer`, `AnswerError`, `Refused`, `RegistrationRequest`, `check_state`, `EXIT_SERVED`, `EXIT_USAGE`, `EXIT_REGISTER`, `EXIT_TRANSFER`, `EXIT_GATE`, `SSH_TIMEOUT`, `CONNECT_TIMEOUT`, `GATE_ALIAS_PATTERN` |
 | `cli.py` | `main`, `build_parser` |
 
 `__init__.py` exports `__version__` alone and imports no module, so the
@@ -181,9 +182,17 @@ TOML strings with `json.dumps`, and needs no TOML writer.
   it; `TwinState` has `next()` and no way down.
 - **The pipeline record** (`.config/pipeline.toml`) holds `name`, `alias`,
   `prefix`, `owner` (`flipoyo@github`), `state`, `default_branch` (`HT-BETA`)
-  and `fallback_branch` (`main`). `state` is the release tag of a Merkle root,
+  `fallback_branch` (`main`), `gate` (`MOLO1`, the default GATE of the demo,
+  named as adminSys-secrets names its hosts; its ssh alias is its lower case)
+  and `transfer` (`github:htas1`). `state` is the release tag of a Merkle root,
   written by `cgitsync release freeze`, and leads straight to a GitTree State;
   `""` means no release yet. **Tags are made by cgitsync only, for a release.**
+- **The KYC** (Know Your Consumer, owner, 2026-12-23) comes before any GATE:
+  `genkey where`, with no password. No ukey: no GATE is asked, and the twin is
+  sent to `transfer/PREFIX-NAME` (`github:htas1/ht-synthcase`), exit 4. A
+  ukey and no GATE given (`--gate`, `env.toml`): with a `crypt` file
+  (`<uid>.crypt.ukey`, the adminSys-secrets key) htbs asks the record's
+  `gate`; without one it transfers, exit 4. htbs never reads adminSys-secrets.
 - **The local space** is `$HOME/.cgs/htbs-<UTC YYYYMMDDhhmmss>/`, mode 0700,
   with `.config/`, `.cgitsync/`, `env.toml` and `name.cgs`. **One per machine:
   with several `htbs-<TS>`, htbs refuses and names them.** It holds no secret
@@ -204,7 +213,7 @@ never through a shell:
 
 | Program | Exactly | Why |
 |---|---|---|
-| genkey (sshKeyGen) | `genkey where`; `genkey list --public --email EMAIL` | whether X has a ukey, and its public lines; the master password is typed into genkey |
+| genkey (sshKeyGen) | `genkey where`; `genkey list --public --email EMAIL` | the KYC: whether X has a ukey and an adminSys-secrets key (a `crypt` row), with no password; then its public lines, the master password typed into genkey |
 | ssh | `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME` | asks the GATE; as-usrx's forced command is `asys tw-connect` |
 
 - **htbs never runs asys**, and never runs cgitsync, on X or on the host.
@@ -215,8 +224,9 @@ never through a shell:
   answer's `merkle_root`.
 - **A bad answer writes nothing.** A bad I2 or a bad Merkle root exits 5
   before the local space receives a byte of it.
-- **htbs never opens `~/.cgs/.ukey/`** and never reads a secret; X's public
-  lines come through genkey.
+- **htbs never opens `~/.cgs/.ukey/`** and never reads a secret; the KYC and
+  X's public lines come through genkey. **htbs never reads adminSys-secrets**:
+  a `crypt` file only tells it that X may know the GATEs.
 - **The GATE is a bare ssh alias** of X's `~/.ssh/config`, never an address,
   and htbs sends it nothing but `tw-connect NAME`.
 
