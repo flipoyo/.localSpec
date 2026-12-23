@@ -47,13 +47,14 @@ graph LR
 
 ## The command htbs and the twin
 
-- `htbs` runs genkey and ssh through its `Runner`, never through a shell; only when interactive it also imports sshKeyGen (`create`, in its process) inside the function, and lists the file names of `hosts/` in the adminSys-secrets clone, never opening a file and never importing adminSys; it never runs asys, and never runs cgitsync, on X or on the host. — `AdditionalSpecs.md` §6
+- `htbs` runs genkey and ssh through its `Runner`, never through a shell; only when interactive it also imports sshKeyGen (`create`, in its process) inside the function, and lists the file names of `hosts/` in the adminSys-secrets clone, never opening a file and never importing adminSys; it never runs asys, and never runs cgitsync on the host; on X it runs `git clone` (https, the public twin) and, once served, `cgitsync bootstrap` only. — `AdditionalSpecs.md` §6
 - ComplexGitSync is used on X only as a library, to check a received STATE: `integrity_mismatches()` empty and `gittree_root` equal to the answer's `merkle_root`. — `AdditionalSpecs.md` §6
 - A bad answer I2 or a bad Merkle root exits 5 and writes nothing in the local space. — `AdditionalSpecs.md` §6
 - `htbs` never opens `~/.cgs/.ukey/`, never reads a secret and never reads adminSys-secrets; the KYC and X's public lines come through genkey. — `AdditionalSpecs.md` §6
 - The GATE is a bare ssh alias, never an address, and `htbs` sends it nothing but `tw-connect NAME`. — `AdditionalSpecs.md` §6
 - `tw-connect` exits 0 served, 2 a problem on X, 3 registration needed, 4 transferred (no GATE for X), 5 the GATE refused, timed out or answered badly. — `AdditionalSpecs.md` §4.1
 - The KYC comes before any GATE and asks no password: no ukey, or no adminSys-secrets key and no GATE given, and htbs asks no GATE and transfers the twin to `transfer/PREFIX-NAME`. — `AdditionalSpecs.md` §5
+- The `pixi.toml` the GATE transmits holds one task and no other: `htas` for a USRX, `htas-dev` for a DEVX; htbs refuses any other with exit 5 and never overwrites a `pixi.toml` with other bytes. — `AdditionalSpecs.md` §6
 - `htbs` asks questions only on a terminal and never the master password: genkey asks it. — `AdditionalSpecs.md` §6
 - `__init__.py` exports `__version__` alone and imports no module; every subprocess goes through a `Runner` that tests replace. — `AdditionalSpecs.md` §4.2
 - Every HTBS document is TOML, never JSON or YAML; a class that reads one carries `from_dict`, `to_dict` and its TOML reader, and what htbs writes is rendered by `LocalSpace`. — `AdditionalSpecs.md` §4.3

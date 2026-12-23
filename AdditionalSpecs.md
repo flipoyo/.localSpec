@@ -134,7 +134,7 @@ and lists its commands.
 | 0 | served |
 | 2 | a problem on X: a bad NAME or option, no GATE alias, the local space, genkey |
 | 3 | registration needed: a ukey with no public line, or a key the GATE does not know |
-| 4 | transferred: no GATE for X (KYC: no ukey, or no adminSys-secrets key and no GATE given); the twin's public repository is printed |
+| 4 | transferred: no GATE for X (KYC: no ukey, or no adminSys-secrets key and no GATE given); the twin's public repository is cloned over https into `$HOME/.cgs/PREFIX-NAME` |
 | 5 | the GATE refused, timed out, or answered badly (a bad answer I2 or a bad Merkle root) |
 
 ### 4.2 The modules
@@ -188,6 +188,7 @@ TOML strings with `json.dumps`, and needs no TOML writer.
   `transfer` (`github:htas1`) and `secrets` (`github:flipoyo/adminSys-secrets`, the repository that holds the GATE ids). `state` is the release tag of a Merkle root,
   written by `cgitsync release freeze`, and leads straight to a GitTree State;
   `""` means no release yet. **Tags are made by cgitsync only, for a release.**
+- **The twin is installed by ORX**: an unknown X sends the request I1, which invites ORX to register the key and to install the twin's repository on the GATE in its current state. A repository known to the GATE is always ready; the GATE serves nothing for a twin whose repository it does not know (exit 5). A DEVX then chooses the state, a `.gts`, with `cgitsync release load`.
 - **The KYC** (Know Your Consumer, owner, 2026-12-23) comes before any GATE:
   `genkey where`, with no password. No ukey: no GATE is asked, and the twin is
   sent to `transfer/PREFIX-NAME` (`github:htas1/ht-synthcase`), exit 4. A
@@ -217,10 +218,12 @@ never through a shell:
 | genkey (sshKeyGen) | `genkey where`; `genkey list --public --email EMAIL` | the KYC: whether X has a ukey and an adminSys-secrets key (a `crypt` row), with no password; then its public lines, the master password typed into genkey |
 | sshKeyGen (library) | `sshKeyGen.cli.main(["create", "--universal", ...])` | interactive only (owner, 2026-12-23): htbs makes X's UniversalKey in its own process; imported inside the function |
 | adminSys-secrets (file names) | the names of `hosts/*.toml` in the clone at `$ADMINSYS_SECRETS` | interactive only: the GATE names, lower-cased (`MOLO1` gives `molo1`). git-crypt hides contents, not names: htbs opens no file, reads no address, and never imports adminSys |
+| git | `git clone https://PROVIDER/OWNER/PREFIX-NAME.git $HOME/.cgs/PREFIX-NAME` | the transfer (no GATE for X): the public twin, never over an existing folder |
+| cgitsync | `cgitsync bootstrap .config/FILE PREFIX-NAME` | once served (owner, 2026-12-23): `FILE` is `NAME.cgs` for a USRX, `NAME-dev-SUFFIX.cgs` for a DEVX (`SUFFIX` the last part of `default_branch`, in lower case), the profile `role` being a key of I2; it makes `$HOME/.cgs/PREFIX-NAME-<timestamp>/`, where htbs places the `pixi.toml` the GATE transmits (key `pixi` of I2): its one task is `htas` for a USRX, `htas-dev` for a DEVX, any other refused with exit 5 |
 | ssh | `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME` | asks the GATE; as-usrx's forced command is `asys tw-connect` |
 
 - **Interactive** only when stdin and stdout are a terminal and not `--dry-run`: htbs asks the GATE (the record's by default), the e-mail and whether to make a missing UniversalKey. Otherwise its behaviour and exit codes are unchanged. **The master password is never asked by htbs**: genkey asks it, in the same process.
-- **htbs never runs asys**, and never runs cgitsync, on X or on the host.
+- **htbs never runs asys**, and never runs cgitsync on the host; on X it runs `cgitsync bootstrap` once served, and nothing else of it.
   asys, on the GATE, consumes NAME and serves TWX; as-orx runs cgitsync there.
 - **ComplexGitSync is a library on X**, used only to check the STATE the
   answer carries: `GtsDocument` must recompute every stored hash
