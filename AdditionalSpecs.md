@@ -185,7 +185,7 @@ TOML strings with `json.dumps`, and needs no TOML writer.
   `prefix`, `owner` (`flipoyo@github`), `state`, `default_branch` (`HT-BETA`)
   `fallback_branch` (`main`), `gate` (`MOLO1`, the default GATE of the demo,
   named as adminSys-secrets names its hosts; its ssh alias is its lower case)
-  and `transfer` (`github:htas1`). `state` is the release tag of a Merkle root,
+  `transfer` (`github:htas1`) and `secrets` (`github:flipoyo/adminSys-secrets`, the repository that holds the GATE ids). `state` is the release tag of a Merkle root,
   written by `cgitsync release freeze`, and leads straight to a GitTree State;
   `""` means no release yet. **Tags are made by cgitsync only, for a release.**
 - **The KYC** (Know Your Consumer, owner, 2026-12-23) comes before any GATE:
@@ -215,7 +215,8 @@ never through a shell:
 | Program | Exactly | Why |
 |---|---|---|
 | genkey (sshKeyGen) | `genkey where`; `genkey list --public --email EMAIL` | the KYC: whether X has a ukey and an adminSys-secrets key (a `crypt` row), with no password; then its public lines, the master password typed into genkey |
-| sshKeyGen, adminSys (libraries) | `sshKeyGen.cli.main(["create", "--universal", ...])`; `adminsys.hosts.load_inventory()` | interactive only (owner, 2026-12-23): htbs makes X's UniversalKey in its own process, and lists the GATE names, lower-cased, never an address; both imported inside the function, so a missing one is no error |
+| sshKeyGen (library) | `sshKeyGen.cli.main(["create", "--universal", ...])` | interactive only (owner, 2026-12-23): htbs makes X's UniversalKey in its own process; imported inside the function |
+| adminSys-secrets (file names) | the names of `hosts/*.toml` in the clone at `$ADMINSYS_SECRETS` | interactive only: the GATE names, lower-cased (`MOLO1` gives `molo1`). git-crypt hides contents, not names: htbs opens no file, reads no address, and never imports adminSys |
 | ssh | `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME` | asks the GATE; as-usrx's forced command is `asys tw-connect` |
 
 - **Interactive** only when stdin and stdout are a terminal and not `--dry-run`: htbs asks the GATE (the record's by default), the e-mail and whether to make a missing UniversalKey. Otherwise its behaviour and exit codes are unchanged. **The master password is never asked by htbs**: genkey asks it, in the same process.
