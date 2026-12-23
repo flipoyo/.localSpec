@@ -185,13 +185,13 @@ TOML strings with `json.dumps`, and needs no TOML writer.
   `prefix`, `owner` (`flipoyo@github`), `state`, `default_branch` (`HT-BETA`)
   `fallback_branch` (`main`), `gate` (`MOLO1`, the default GATE of the demo,
   named as adminSys-secrets names its hosts; its ssh alias is its lower case)
-  `transfer` (`github:htas1`) and `secrets` (`github:flipoyo/adminSys-secrets`, the repository that holds the GATE ids). `state` is the release tag of a Merkle root,
+  `transfer` (`gitlab:htas1`) and `secrets` (`github:flipoyo/adminSys-secrets`, the repository that holds the GATE ids). `state` is the release tag of a Merkle root,
   written by `cgitsync release freeze`, and leads straight to a GitTree State;
   `""` means no release yet. **Tags are made by cgitsync only, for a release.**
 - **The twin is installed by ORX**: an unknown X sends the request I1, which invites ORX to register the key and to install the twin's repository on the GATE in its current state. A repository known to the GATE is always ready; the GATE serves nothing for a twin whose repository it does not know (exit 5). A DEVX then chooses the state, a `.gts`, with `cgitsync release load`.
 - **The KYC** (Know Your Consumer, owner, 2026-12-23) comes before any GATE:
   `genkey where`, with no password. No ukey: no GATE is asked, and the twin is
-  sent to `transfer/PREFIX-NAME` (`github:htas1/ht-synthcase`), exit 4. A
+  sent to `transfer/PREFIX-NAME` (`gitlab:htas1/ht-synthcase`), exit 4. A
   ukey and no GATE given (`--gate`, `env.toml`): with a `crypt` file
   (`<uid>.crypt.ukey`, the adminSys-secrets key) htbs asks the record's
   `gate`; without one it transfers, exit 4. htbs never reads adminSys-secrets.
