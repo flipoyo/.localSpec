@@ -45,6 +45,22 @@ graph LR
 - Secrets never enter a `.cgs`. — `AdditionalSpecs.md` §3
 - `.dev`, `.localSpec` and `.claude` hold HTBS content only; another project's tickets or specs never sit there. — `AdditionalSpecs.md` §3
 
+## The command htbs and the twin
+
+- `htbs` runs genkey and ssh only, each through its `Runner` and never through a shell; it never runs asys, and never runs cgitsync, on X or on the host. — `AdditionalSpecs.md` §6
+- ComplexGitSync is used on X only as a library, to check a received STATE: `integrity_mismatches()` empty and `gittree_root` equal to the answer's `merkle_root`. — `AdditionalSpecs.md` §6
+- A bad answer I2 or a bad Merkle root exits 5 and writes nothing in the local space. — `AdditionalSpecs.md` §6
+- `htbs` never opens `~/.cgs/.ukey/` and never reads a secret; X's public lines come through genkey. — `AdditionalSpecs.md` §6
+- The GATE is a bare ssh alias, never an address, and `htbs` sends it nothing but `tw-connect NAME`. — `AdditionalSpecs.md` §6
+- `tw-connect` exits 0 served, 2 a problem on X, 3 registration needed, 5 the GATE refused, timed out or answered badly. — `AdditionalSpecs.md` §4.1
+- `__init__.py` exports `__version__` alone and imports no module; every subprocess goes through a `Runner` that tests replace. — `AdditionalSpecs.md` §4.2
+- Every HTBS document is TOML, never JSON or YAML; a class that reads one carries `from_dict`, `to_dict` and its TOML reader, and what htbs writes is rendered by `LocalSpace`. — `AdditionalSpecs.md` §4.3
+- `i` only grows: htbs reads it from the answer and never makes, sets or lowers it. — `AdditionalSpecs.md` §5
+- A release tag is made by cgitsync only, for a release; the pipeline record's `state` is that tag, `""` until the first release. — `AdditionalSpecs.md` §5
+- One local space per machine: with several `$HOME/.cgs/htbs-<TS>`, htbs refuses and names them. — `AdditionalSpecs.md` §5
+- A STATE file in the local space is read-only (0400) and never rewritten; the same name with other bytes is refused. — `AdditionalSpecs.md` §5
+- The local space holds no secret and no e-mail, and a served write is all or nothing. — `AdditionalSpecs.md` §5
+
 ## The two levels
 
 - Every agentic topic has one shared pattern and at most one local fill-in; a fill-in opens with a `*Fills in:*` line and states only the project's choices, never the pattern again. — `SpecTree.md` §2

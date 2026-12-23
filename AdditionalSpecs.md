@@ -13,14 +13,15 @@ does not own. What HTBS may write, and what it only reads, has to be stated
 once, before code exists to blur it.
 
 **What you will find.** §1 the components. §2 the Operating Spaces. §3 what
-HTBS writes and what it never writes. §4 the public interface. §5 what is not
-decided yet.
+HTBS writes and what it never writes. §4 the public interface, `htbs` and its
+modules. §5 a twin's names, places and states. §6 what `htbs` calls, and what
+it never runs. §7 what is not decided yet.
 
 **Who it is for.** The Dev and Orchestration agents, and the owner.
 
 **What you need to do with it.** Read §3 before any change to `.config/` or
-`pixi.toml`. When a decision of §5 is answered, move it into §1–§4 in the
-same change.
+`pixi.toml`, and §6 before any change to what `htbs` runs. When a decision of
+§7 is answered, move it into §1–§6 in the same change.
 
 ```mermaid
 graph LR
@@ -44,15 +45,20 @@ graph LR
 |---|---|---|
 | HTBS root | `github:flipoyo/HydrologicalTwinBetaSeries` | The project, writable: `.config/`, `src/`, `tests/`, `pixi.toml` |
 | HTAS | `github:flipoyo/HydrologicalTwinAlphaSeries` | A Pixi dependency of the default environment, pinned by `rev` in `pixi.toml` (§1.1); not mounted |
-| Forward model | `gitlab:cawaqs/cawaqs` and its libraries | Read-only at `cawaqs/`, pinned by the tag `cawaqs-4.4.3`, its libraries from its own `.config/cawaqs.cgs` (HtbsFirstSpecs D3) |
-| Invariant DATA | not mounted yet | Comes with a resimulation space (§5) |
-| ComplexGitSync | `github:flipoyo/ComplexGitSync` | The tool that recomposes the spaces: the `dev` Pixi dependency, pinned by the tag `ComplexGitSync-9.6.0`; not mounted |
+| Forward model | `gitlab:cawaqs/cawaqs` and its libraries | Not in the tree on `HT-BETA` (owner, 2026-12-23): no `.cgs` of `.config/` mounts it and `pixi.toml` does not name it |
+| Invariant DATA | not mounted yet | Comes with a resimulation space (§7) |
+| ComplexGitSync | `github:flipoyo/ComplexGitSync` | `cgitsync`, the tool that recomposes the spaces, and the library `htbs` checks a received STATE with (§6): a Pixi dependency of the default environment, pinned by `branch = "HT-BETA"` (TwConnect D5); not mounted |
+| sshKeyGen | `github:flipoyo/sshKeyGen` | `genkey`, which `htbs` asks who X is (§6): a Pixi dependency of the default environment, pinned by `branch = "HT-BETA"`; not mounted |
+| adminSys | `github:flipoyo/adminSys`, private | `asys`, the back end's tool on a GATE; `htbs` never runs it: a Pixi dependency of the `dev` feature, over ssh, pinned by `branch = "HT-BETA"`; not mounted |
 
 ### 1.1 The pins
 
 `pixi.lock` is the one record of a package version; the tree mounts only what
 HTBS must read as files. Each pin below is moved only with its row, in the
-same change. A `rev` says which commit, not which version: the memory ledger
+same change. The tools are pinned by `branch = "HT-BETA"`, the state of the
+branch, and `pixi.lock` records the commit; `pixi update <package>` moves it.
+A tag is made only for a release, with cgitsync (TwConnect D5). A `rev` or a
+locked commit says which commit, not which version: the memory ledger
 (`flipoyo/.memory`, branch `ComplexGitSync_<Project>_<branch>`) links it to a
 state and a SemVer. Look it up with:
 
@@ -64,18 +70,20 @@ git -C .cgitsync/.memory grep -l <state-hash> FETCH_HEAD -- lgr      # the ledge
 
 | Dependency | Pin | SemVer | Memory branch | State | Recorded |
 |---|---|---|---|---|---|
-| ComplexGitSync | tag `ComplexGitSync-9.6.0`, `28a271e` | 9.6.0 | `ComplexGitSync_ComplexGitSync_HT-BETA` | `f2a63b0b…` | 2026-12-09T14:43:08Z, `commit`, cgitsync 9.6.0 |
+| ComplexGitSync | `branch` `HT-BETA`, locked at `7ac4afb` | 9.7.0 | `ComplexGitSync_ComplexGitSync_HT-BETA` | not looked up | `pixi.lock`, 2026-12-23 (TwConnect Gate A) |
+| sshKeyGen | `branch` `HT-BETA`, locked at `41b1505` | 2.7.0 | `ComplexGitSync_sshKeyGen_HT-BETA` | not looked up | `pixi.lock`, 2026-12-23 (TwConnect Gate A) |
+| adminSys (`dev`) | `branch` `HT-BETA`, locked at `3620df3` | 0.7.0 | `ComplexGitSync_adminSys_HT-BETA` | not looked up | `pixi.lock`, 2026-12-23 (TwConnect Gate A) |
 | HTAS | `rev` `705888a` | 1.2.5 | `ComplexGitSync_HydrologicalTwinAlphaSeries_HT-BETA` | `d60d8d3a…` (ledger entry 72) | 2026-12-09T22:50:38Z, `commit` |
-| CaWaQS | tag `cawaqs-4.4.3`, `36a6c91` | 4.4.3 | its own ledger | the tag's release root `f514cd94…` | frozen 2026-12-09 with cgitsync 9.6.0 |
 
 ## 2. The Operating Spaces
 
 Each space is one flat `.cgs` in `.config/`, of order 1: every entry is a
-leaf of the root, and only CaWaQS nests its own `.cgs` (D3).
+leaf of the root, and none nests another `.cgs`. The files carry no header
+(owner, 2026-12-23): the install commands are in `htbs-dev.md`.
 
 | File | Installs |
 |---|---|
-| `htbs.cgs` | The product tree: root, CaWaQS, the memory |
+| `htbs.cgs` | The product tree: the root alone |
 | `htbs-dev-beta.cgs` | The same, plus `.omniscience` and the agentic mounts |
 
 `htbs-resim-synthcase1.cgs`, the space that resimulates `ht-synthcase-1`, is
@@ -85,9 +93,9 @@ planned by HtbsFirstSpecs and does not exist yet.
 
 - HTBS writes only its root, `.cgitsync/.memory`, `.omniscience` and
   `.agent/.local/*`.
-- **A space never writes into another project.** CaWaQS, its libraries
-  and the invariant DATA are mounted `private = true` without `writable`:
-  never committed, pushed or tagged from HTBS. Work they need is a ticket in
+- **A space never writes into another project.** The `.agent/.distant/`
+  mounts, and the invariant DATA once mounted, are `private = true` without
+  `writable`: never committed, pushed or tagged from HTBS. Work they need is a ticket in
   `DevTickets/dependencies/<project>/`.
 - **Secrets never enter a `.cgs`.** DVC credentials stay in
   `.dvc/config.local`.
@@ -104,9 +112,119 @@ commands that `pixi run agentic --help` lists, with their orders in
 2026-12-09). SemVer is measured against them
 ([Versioning.md](../.dev/Versioning.md)).
 
-## 5. Not decided yet
+The rest of this section is frozen by TwConnect's wave F0 (2026-12-23) before
+its lanes write the code; it lands at TwConnect's Gate A, and the ticket's §5
+holds the signatures.
+
+### 4.1 The command `htbs`
+
+`htbs` is HTBS's command, the local client a person runs on X:
+`pixi run htbs <command>`, the script `htbs = "HydrologicalTwinBetaSeries.cli:main"`
+of `pyproject.toml`. It follows DevSpecs *CLI Grammar*; run alone, it refuses
+and lists its commands.
+
+| Command | Does |
+|---|---|
+| `htbs tw-connect NAME [--gate ALIAS] [--email EMAIL] [--dry-run]` | asks the GATE `ALIAS` for the twin `NAME`, and writes the answer in the local space (§5) |
+
+**Exit codes of `tw-connect`**, part of the interface:
+
+| Code | Means |
+|---|---|
+| 0 | served |
+| 2 | a problem on X: a bad NAME or option, no GATE alias, the local space, genkey |
+| 3 | registration needed: no ukey, or a key the GATE does not know |
+| 5 | the GATE refused, timed out, or answered badly (a bad answer I2 or a bad Merkle root) |
+
+### 4.2 The modules
+
+| Module | Public names |
+|---|---|
+| `names.py` | `PipelineRecord`, `TwinName`, `TwinState`, `TwinNameError`, `NAME_PATTERN`, `PIPELINE_TOML` |
+| `local.py` | `LocalSpace`, `CgsParts`, `LocalSpaceError`, `LOCAL_PATTERN`, `REPO_ID_PATTERN`, `STATE_PATTERN` |
+| `whois.py` | `Whois`, `WhoisError`, `Runner`, `run`, `GENKEY`, `WHERE_TIMEOUT`, `PUBLIC_KEY_PATTERN` |
+| `connect.py` | `TwConnect`, `GateSession`, `Answer`, `AnswerError`, `Refused`, `RegistrationRequest`, `check_state`, `EXIT_SERVED`, `EXIT_USAGE`, `EXIT_REGISTER`, `EXIT_GATE`, `SSH_TIMEOUT`, `CONNECT_TIMEOUT`, `GATE_ALIAS_PATTERN` |
+| `cli.py` | `main`, `build_parser` |
+
+`__init__.py` exports `__version__` alone and imports no module, so the
+package imports without ComplexGitSync or genkey. Every subprocess goes
+through a `Runner` (`whois.run` by default), which tests replace.
+
+### 4.3 The documents
+
+Every document HTBS reads or writes is TOML (DevSpecs *Interface
+Conventions*): the pipeline record, the answer I2, `env.toml`, `name.cgs` and
+the STATE. A class that reads a document carries `from_dict`, `to_dict` and
+its TOML reader (`PipelineRecord.from_toml`, `Answer.parse`). The documents
+htbs writes are rendered by `LocalSpace.render_cgs` and `LocalSpace.render_env`,
+and a STATE is written as received. htbs never writes a pipeline record, so
+`PipelineRecord` has no `to_toml`. HTBS offers no JSON or YAML form. htbs writes
+TOML strings with `json.dumps`, and needs no TOML writer.
+
+| Document | Where | Class | Written by |
+|---|---|---|---|
+| The pipeline record | `.config/pipeline.toml` | `PipelineRecord` | by hand, in this repository |
+| The answer I2 | stdout of `ssh ALIAS tw-connect NAME` | `Answer` | asys, on the GATE |
+| The registration request I1 | stdout of `htbs tw-connect`, exit 3 | `RegistrationRequest` | htbs |
+| `env.toml`, `name.cgs` | the local space | `LocalSpace` | htbs |
+| STATE, `PREFIX-NAME-i.gts` | the local space, `.cgitsync/` | read with ComplexGitSync's `GtsDocument` | cgitsync, on the host |
+
+## 5. A twin's names, places and states
+
+- **TW** is `PREFIX-NAME` (`ht-synthcase`); NAME matches `^[a-z][a-z0-9]*$`.
+  **TWX** is `NAME-i` (`synthcase-1`).
+- **STATE** is `PREFIX-NAME-i.gts` (`ht-synthcase-1.gts`): the GitTree State
+  of the twin, identified by its Merkle root (`[tree_integrity] merkle_root`).
+- **`i` only grows.** It counts every `.gts` emitted for the twin, whatever the
+  branch. as-orx keeps it on the host, runs `cgitsync release freeze` of `i`,
+  then `i++`. htbs reads `i` from the answer and never makes, sets or lowers
+  it; `TwinState` has `next()` and no way down.
+- **The pipeline record** (`.config/pipeline.toml`) holds `name`, `alias`,
+  `prefix`, `owner` (`flipoyo@github`), `state`, `default_branch` (`HT-BETA`)
+  and `fallback_branch` (`main`). `state` is the release tag of a Merkle root,
+  written by `cgitsync release freeze`, and leads straight to a GitTree State;
+  `""` means no release yet. **Tags are made by cgitsync only, for a release.**
+- **The local space** is `$HOME/.cgs/htbs-<UTC YYYYMMDDhhmmss>/`, mode 0700,
+  with `.config/`, `.cgitsync/`, `env.toml` and `name.cgs`. **One per machine:
+  with several `htbs-<TS>`, htbs refuses and names them.** It holds no secret
+  and no e-mail.
+- **Its lifecycle**: absent, then *made* (the four entries, `env.toml` and
+  `name.cgs` empty) by the first `tw-connect`, then *served* by each served
+  `tw-connect`, which adds `.cgitsync/<STATE>` and rewrites `name.cgs` and
+  `env.toml`, all or nothing. **A STATE file is read-only (0400) and never
+  rewritten**: the same name with other bytes is refused.
+- **`name.cgs` has three parts**: the project (`.cgs`, the root), `.pipeline`
+  (private/distant, read-only on X, written by as-orx) and `.local`
+  (private/local, writable), with the branch the answer names.
+
+## 6. What `htbs` calls, and what it never runs
+
+`htbs` is the local client. It runs two programs, both through its `Runner`,
+never through a shell:
+
+| Program | Exactly | Why |
+|---|---|---|
+| genkey (sshKeyGen) | `genkey where`; `genkey list --public --email EMAIL` | whether X has a ukey, and its public lines; the master password is typed into genkey |
+| ssh | `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME` | asks the GATE; as-usrx's forced command is `asys tw-connect` |
+
+- **htbs never runs asys**, and never runs cgitsync, on X or on the host.
+  asys, on the GATE, consumes NAME and serves TWX; as-orx runs cgitsync there.
+- **ComplexGitSync is a library on X**, used only to check the STATE the
+  answer carries: `GtsDocument` must recompute every stored hash
+  (`integrity_mismatches()` empty) and its `gittree_root` must equal the
+  answer's `merkle_root`.
+- **A bad answer writes nothing.** A bad I2 or a bad Merkle root exits 5
+  before the local space receives a byte of it.
+- **htbs never opens `~/.cgs/.ukey/`** and never reads a secret; X's public
+  lines come through genkey.
+- **The GATE is a bare ssh alias** of X's `~/.ssh/config`, never an address,
+  and htbs sends it nothing but `tw-connect NAME`.
+
+## 7. Not decided yet
 
 - HtbsFirstSpecs D4 (ht-synthcase-1's line), D5 (where a resimulation's
   exports go), D7 (what "bit for bit" means).
 - Packaging CaWaQS, which would remove its 19 repositories from the tree:
   CaWaQS's work, not HTBS's.
+- adminSys's freeze of the request I1 (HostEntry) and of the answer I2; until
+  then HTBS's own forms (TwConnect §5.2, §5.3) hold.

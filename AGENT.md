@@ -49,8 +49,8 @@ unchanged.
 
 ## In a nested tree
 
-HTBS's tree mounts HTAS, CaWaQS with its libraries, and ComplexGitSync, all
-read-only. Their own agents and rules never act from this tree: a change one
+HTBS's tree holds HTAS and ComplexGitSync as Pixi packages, read-only, and
+no CaWaQS on `HT-BETA`. Their own agents and rules never act from this tree: a change one
 of them needs is written as a ticket in `DevTickets/dependencies/<project>/`
 (TICKETLIFECYCLE §1.2), never made in their checkout here.
 

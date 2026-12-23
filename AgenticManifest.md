@@ -45,7 +45,7 @@ graph TD
 
 *Side* is `local` (this project's own, writable) or `distant` (shared by every
 project that conforms to `DevSpec`, read-only here). The `.omniscience` ledger, the `.memory` mounted at `.cgitsync`, the
-HTAS and ComplexGitSync (Pixi packages) and the read-only `cawaqs` are not agentic
+HTAS and ComplexGitSync (Pixi packages) are not agentic
 mounts and are not listed. Who may write which mount is `AGENT.md`'s subject, not this
 file's.
 
