@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S25 that every change must keep.
+atCGS, and the security rules S1 to S28 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -68,6 +68,7 @@ except inside the frozen derivation strings of §5.
 | `src/sshKeyGen/archive.py` | `ArchiveError`, `ArchiveInfo`, `pack_store`, `unpack_store`, `archive_info`, `archive_name`, `check_pseudo`, `default_pseudo`, `ARCHIVE_SUFFIX` (§2.4 A2) | The sealed archive of the whole store. Imports `keygen` and `cleanup.report.safe_text`, never the reverse |
 | `src/sshKeyGen/secret.py` | `read_secret`, `wipe`, `is_tmpfs`, `adopt_from_wallet`, the three sources (§2.4 A4) | A git-crypt key from the wallet to the crypt store, no file. Imports `keygen`, `gitcrypt`; `wallet` only for types |
 | `src/sshKeyGen/temp.py` | `TempKey`, `TempError`, `parse_lifetime`, `check_dir`, `resolve_repos`, `alias`, `create`, `list_keys`, `revoke`, `expire` (§2.7 I1) | Temporary ssh keys per name, with an injected clock and runner. Imports `keygen`, never the reverse |
+| `src/sshKeyGen/tempgpg.py` | `make_temp_key`, `unlock`, `run` (§2.9 T2) | Temporary GPG keys in a throwaway home on a tmpfs. Imports `keygen`, `gitcrypt`, `gpg`, `temp` |
 | `src/sshKeyGen/tempagent.py` | `socket_path`, `pid_path`, `probe`, `held`, `serve`, `take_out`, `stop_if_empty`, `config_lines` (§2.7 I1b) | The ssh-agent of a name. Imports `keygen`, `temp` |
 | `src/sshKeyGen/gpg.py` | `GpgError`, `throwaway_home`, `make_key`, `add_user`, `remove_user`, `migrate`, `users`, `unlock`, `RotationReport` (§2.6 I2) | Runs `gpg` and git-crypt's GPG mode in a throwaway home on a tmpfs. Imports `keygen`, `gitcrypt`, never the reverse |
 | `src/sshKeyGen/index.py` | `UkeyIndex`, `HostRecord` (§2.5 H1) | The sealed index of Host records. Imports `keygen`, never the reverse |
@@ -110,7 +111,7 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`, `deploy`, `adopt`, `gpg-create`, `gpg-list`, `crypt-add-user`, `crypt-remove-user`, `crypt-migrate`, `crypt-users`, `temp create`, `temp list`, `temp revoke`, `temp expire`, `temp agent`), every documented option (among them `--name`, `--dir`, `--repo`, `--owner`, `--lifetime`, `--json`, `--ssh-config`, `--hosts-file`, `--address`, `--port`, `--gpg`, `--public-key`, `--no-rotate`, `--level`, `--host`, `--deploy`, `--dry-run`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`, `deploy`, `adopt`, `gpg-create`, `gpg-list`, `crypt-add-user`, `crypt-remove-user`, `crypt-migrate`, `crypt-users`, `temp create`, `temp list`, `temp revoke`, `temp expire`, `temp agent`, `temp unlock`, `temp run`), every documented option (among them `--name`, `--kind`, `--dir`, `--repo`, `--owner`, `--lifetime`, `--json`, `--ssh-config`, `--hosts-file`, `--address`, `--port`, `--gpg`, `--public-key`, `--no-rotate`, `--level`, `--host`, `--deploy`, `--dry-run`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
 | **The files written** (and, for `local-memory-clean-up`, the two last lines of its output, which a script may read) | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
 
@@ -1373,7 +1374,7 @@ agent, per name:
 - The dry-run bash of `agent` is built in `cli.py` from the `ServeReport` (`ssh-agent -a <socket>` when it would start, then one `ssh-add -t` per key it would add). The AGENT column of `list` uses `probe` and `held` on genkey's own socket only.
 - `--ssh-config FILE` is **overwritten** on every run (a refresh), written 0600 atomically through a temporary file opened with `O_EXCL|O_NOFOLLOW` (a planted link is removed first), and a FILE that is a symbolic link is refused (`<FILE> is a symbolic link: nothing was written`) before any agent starts.
 - The tmpfs advice is printed by the CLI (`create`) through `secret.is_tmpfs`, to stderr.
-- The S24 vocabulary test greps `temp.py`, `tempagent.py`, `docs/temp-keys.md` and `TUTOS/*temp*.md` (the card `08_temp_keys.md`) for the four banned words; the ssh_config keyword `User` is no banned word. The tests start real `ssh-agent` processes in short folders under `/tmp` or `$XDG_RUNTIME_DIR` (never the caller's own agent), and kill each by the pid in its pid file whatever the test did.
+- (extended by §2.9) The S24 vocabulary test greps `temp.py`, `tempagent.py`, `docs/temp-keys.md` and `TUTOS/*temp*.md` (the card `08_temp_keys.md`) for the four banned words; the ssh_config keyword `User` is no banned word. The tests start real `ssh-agent` processes in short folders under `/tmp` or `$XDG_RUNTIME_DIR` (never the caller's own agent), and kill each by the pid in its pid file whatever the test did.
 
 **Tests the frozen text implies:** the refusals; a fixed clock for every date; a fake runner for `temp.py`; for `tempagent.py` and the end-to-end test the **real** `ssh-agent`, `ssh-keygen`, `ssh-add` and `ssh -F <config> -G <alias>` in a temporary folder with `SSH_AUTH_SOCK` unset, every agent started killed by its pid at the end of the test (no agent, socket or folder left); `ssh -G` names that repository's key only; after `revoke` or `expire` `ssh-add -l` against the socket no longer shows the key, an agent with no key is stopped; a second `agent` run reuses the agent; a stale socket is replaced; a hand-made key is listed and served; the dry run's bash is run by the test and gives the same layout; a grep of `temp.py`, `tempagent.py`, `docs/temp-keys.md` and the card finds no word of a profile, a twin, an account rule or a login.
 
@@ -1452,6 +1453,121 @@ Printed lines hold no e-mail beside a uid (S15) and no path (a path only under `
 
 **Tests the frozen text implies:** `secret._unlock` takes the fallback exactly when the flag is true: a fake runner whose text for a wrong key holds the word `stdin` does **not**; one with each `STDIN_REFUSALS` text does; the real tool shows `false` for a wrong key and for garbage, and `true` for a closed standard input (`unlock -` run with `<&-`); an archive made by `bck-up create --out` is kept by a real clean without the option; with the option and the right master password it is erased and counted, and with a wrong password, another person's archive, a file that is no archive, a link, a git-tracked file, a path in the store or outside home it is kept or refused and nothing is removed; `--explore` with the option is 2; `--dry-run` asks no password and plans it; a runner that fails on any `bw` proves the wallet is never called; the two last lines are unchanged.
 
+### 2.9 Temporary GPG keys (frozen 2026-12-23, ticket TempGpgKeys, T1, T2, T3)
+
+`genkey temp create --kind gpg` makes a GPG key for a name and one repository that ends, as `--kind ssh` (the default; every 2.7 command line keeps its meaning) makes an ssh key. A person or account unlocks a git-crypt repository **that is in GPG mode and
+already lists the key as a user** with `genkey temp unlock` or `temp run`; no master password, no e-mail, no crypt store. Owner's answers: D1 `--kind gpg|ssh`, default `ssh`; D2 the secret rests in a 0600 file `secret.gpg` in the temp layout, never in `<uid>.gpg.ukey`,
+the UniversalKey, the archive or the wallet; D3 no passphrase, and the key's own expiry equals the lifetime; D4 both `temp unlock` and `temp run`; D5 `expire` removes the secret and prints the exact `crypt-remove-user` command and never touches a repository;
+D6 `list` gets a KIND column appended and a `kind` key in `--json`; D7 the relock follows S13 and is capped at the key's end date; D8 `MINOR`. Everything of §2.7 holds (the `--dir` rules, the lifetime of 1 minute to 30 days with 12 hours by default, no built-in owner, `--name` an opaque label,
+no network call, `--dry-run` printing plain bash, S21 to S24); this section only adds. The vocabulary is person or account, repository and name.
+
+**What the real tools showed (2026-12-23; gpg 2.2.27; git-crypt 0.6.0 and 0.8.0, which agreed on every point; temporary folders, `HOME` and `GNUPGHOME` of the test, every `gpg-agent` stopped by its own home):**
+1. `gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key "temp-ci-org1-repo1" default default seconds=<n>` gives the **primary key** an end date of creation time plus `n` seconds (`--with-colons` field 7 holds the epoch); the encryption subkey has none.
+2. `git-crypt add-gpg-user` **refuses an ended key** and writes nothing: `gpg: <keyid>: skipped: Unusable public key`, `gpg: [stdin]: encryption failed: Unusable public key`, `git-crypt: GPG error: Failed to encrypt`.
+3. A secret key exported with `gpg --export-secret-keys` and imported **from stdin** into a fresh throwaway home unlocks a repository with `git-crypt unlock` (no argument), the folder being a plain temporary one. (An export redirected by the shell is mode 0644 under a normal `umask`: genkey writes `secret.gpg` 0600 from the first byte.)
+4. **An ended secret key still unlocks a repository it was added to before its end**, with git-crypt 0.6.0 and 0.8.0: gpg lists it as expired (`validity e`) and still decrypts. The end date therefore refuses **only a new `add-gpg-user`**. **The refusal to unlock an ended key is genkey's own**, taken from `meta.toml` (`temp unlock` and `temp run`), and a copy of the secret made before the end keeps working outside genkey until the user's file is removed **and the key rotated**.
+5. After `crypt-remove-user` (the verified rotation of §2.6): a fresh clone is **not** unlocked by the ended key (`Error: no GPG secret key available to unlock this repository.`) and **is** by a user that remains; but a checkout of the commit **before** the rotation is still read with the ended key (`hello`): the old history stays readable.
+
+**I2, the layout and `meta.toml` for a GPG key** (the ssh files of the same repository stay where §2.7 puts them; `<folder>` is `<dir>/<name>/<owner>/<repo>`):
+
+```
+<folder>/gpg/secret.gpg    the exported secret key, binary, mode 0600, no passphrase
+<folder>/gpg/public.gpg    the exported public key, ASCII armor, mode 0644
+<folder>/gpg/meta.toml     mode 0600
+```
+```toml
+name = "ci"
+repo = "org1/repo1"
+provider = "github"
+kind = "gpg"
+fingerprint = "<40 upper-case hex digits>"
+created = "2026-12-23T10:00:00Z"
+expires = "2026-12-23T22:00:00Z"
+serial = "a1b2c3d4"
+# added when the key is taken back, as for ssh keys: revoked = "<iso>"  or  expired = "<iso>"   (the file stays; the two key files are removed)
+```
+`meta.toml` of `<folder>` (no `kind`, or `kind = "ssh"`) is the ssh key's, as in §2.7. `expires` is authoritative; the key's own gpg expiry (`seconds=<lifetime>`) is gpg's second-level counterpart and **advisory** (finding 4). Depth tells the kinds apart: an ssh folder is `<name>/<owner>/<repo>`, a gpg folder `<name>/<owner>/<repo>/gpg`.
+
+**T1, `temp.py` (L1; the 2.7 interface plus):**
+
+```python
+KINDS = ("ssh", "gpg")
+@dataclass(frozen=True) class TempKey:      # 2.7's fields plus
+    kind: str = "ssh"                       # "ssh" | "gpg"; for "gpg": folder = <name>/<owner>/<repo>/gpg, public = the armored public key, fingerprint = 40 hex digits (no "SHA256:")
+def check_kind(kind: str) -> str: ...        # TempError("the kind is ssh or gpg") otherwise
+def create(directory, name, repos, lifetime=LIFETIME_DEFAULT, *, provider="github", owner="", kind="ssh", now, runner=subprocess.run, dry_run=False, gpg=None) -> list[TempKey]
+def plan_create(... same, including kind) -> list[str]
+def list_keys(directory, name=None, *, now, notes=None) -> list[TempKey]      # both kinds, sorted by (name, owner, repo, kind)
+def revoke(directory, name, repos=(), *, owner="", kind="", now, runner=..., dry_run=False, agent=None, notes=None) -> list[TempKey]   # kind "" takes back both kinds
+def expire(directory, *, now, runner=..., dry_run=False, agent=None, notes=None) -> list[TempKey]
+```
+`create(kind="gpg")` asks `tempgpg.make_temp_key` (through the `gpg` seam) for `(secret, public, fingerprint)` **before any write**, then makes the folders 0700 (every level), writes `secret.gpg` 0600, `public.gpg`, `meta.toml`; it refuses, before any write: the refusals of §2.7 that apply (a bad name, provider, `--dir`, lifetime, a bare repository with no owner, a repository that already has a live **gpg** key under the name), and `no tmpfs folder is available for a GPG key: nothing done`;
+the socket-path limit of §2.7 applies to ssh keys only. A failing `gpg` removes everything that call made. An ssh key and a gpg key of one repository may coexist under a name. `revoke` and `expire` of a **gpg** key: there is no agent to leave; remove `secret.gpg` and `public.gpg`, add `revoked` or `expired` to its `meta.toml`; they never touch a repository.
+
+**The dry-run bash for a gpg key** (plain, each line runnable by hand; the user-id is the key spec):
+
+```
+mkdir -p -m 700 <dir> <dir>/<name> <dir>/<name>/<owner> <dir>/<name>/<owner>/<repo> <dir>/<name>/<owner>/<repo>/gpg
+GNUPGHOME=$(mktemp -d -p /dev/shm genkey-gpg-XXXXXX); echo 'trust-model always' > "$GNUPGHOME/gpg.conf"
+GNUPGHOME="$GNUPGHOME" gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'temp-<name>-<owner>-<repo>' default default seconds=<lifetime in seconds>
+umask 077; GNUPGHOME="$GNUPGHOME" gpg --batch --pinentry-mode loopback --passphrase '' --export-secret-keys 'temp-<name>-<owner>-<repo>' > <folder>/gpg/secret.gpg
+GNUPGHOME="$GNUPGHOME" gpg --batch --armor --export 'temp-<name>-<owner>-<repo>' > <folder>/gpg/public.gpg; chmod 644 <folder>/gpg/public.gpg
+cat > <folder>/gpg/meta.toml <<'EOF' ... EOF; chmod 600 <folder>/gpg/meta.toml        # the heredoc stays quoted, so its fingerprint line is the literal placeholder: fingerprint = "<the 40 upper hex digits of the key>" (frozen, ticket TempGpgKeys review); the real value is the fpr line of gpg --list-keys --with-colons
+GNUPGHOME="$GNUPGHOME" gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"
+```
+
+**T2, `tempgpg.py` (L2; imports `keygen`, `gitcrypt`, `gpg`, `temp`; built on `gpg.throwaway_home`, S19):**
+
+```python
+def make_temp_key(name: str, owner: str, repo: str, lifetime: timedelta, *, runner=subprocess.run, base: Path | None = None) -> tuple[bytes, bytes, str]: ...
+    # in a throwaway home: gpg --quick-generate-key "temp-<name>-<owner>-<repo>" default default seconds=<int lifetime>, no passphrase; returns (secret binary, public ASCII armor, fingerprint 40 upper hex); TempError(NO_TMPFS) with no tmpfs
+def unlock(work_tree: Path, key: TempKey, *, now: Callable[[], datetime], runner=subprocess.run) -> None: ...
+def run(work_tree: Path, key: TempKey, argv: Sequence[str], *, now, remain: int | None = None, runner=subprocess.run) -> int: ...
+```
+`unlock` refuses before any change: a `key` that is not gpg, a work tree that is not a git work tree, `now() >= key.expires` (`<owner>/<repo> key of <name> ended <expires>: nothing unlocked`), a repository already unlocked, `key.fingerprint` not in `gpg.users(work_tree)` (`<fingerprint> is not a user of <owner>/<repo>: ask the repository's admin to run genkey crypt-add-user REPO --public-key <folder>/public.gpg`), no tmpfs. It then reads `secret.gpg`, imports it **from stdin only** into a throwaway home, runs `git-crypt unlock` with no argument (`GNUPGHOME` set, a path and no secret), and leaves nothing: the agent stopped, the folder overwritten and removed whatever happens.
+`run` is `GitCrypt.run(work_tree, b"", argv, unlocker=lambda t: unlock(t, key, ...))` (S13: relock in a `finally`, a repository found unlocked left as found, the command's exit status, 126, 127 and `128+s`, `command not found: <argv[0]>`). Both are the ones of §2.6: `GitCrypt.unlock_timed(..., unlocker=...)` gives the relock.
+
+**T3, the commands, the end date and the relock cap**
+
+```
+genkey temp create --name N --repo R [--repo R ...] [--owner OWNER] [--provider github|gitlab|codeberg] [--kind ssh|gpg] [--lifetime T] --dir PATH [--dry-run]
+genkey temp unlock [REPO] --name N [--repo R] [--owner OWNER] --dir PATH [--remain MINUTES] [--dry-run]
+genkey temp run [REPO] --name N [--repo R] [--owner OWNER] --dir PATH [--dry-run] -- COMMAND [ARG ...]
+genkey temp revoke --name N [--repo R ...] [--owner OWNER] [--kind ssh|gpg] --dir PATH [--dry-run]      (no --kind: both kinds)
+genkey temp list / expire / agent                                                                          (as §2.7; list gains a column, agent serves ssh keys only)
+```
+`REPO` is the work tree (`.` by default); the key is the live **gpg** key of `--name` for the repository `--repo` (`OWNER/NAME` or a bare name with `--owner` or `GENKEY_TEMP_OWNER`; default: the repository named by `origin`, as `GitCrypt.repo_name`). `--kind` defaults to `ssh` on `create` only. `temp agent` with only gpg keys under the name: `the name <name> has no live ssh key`.
+**The relock cap:** `minutes = min(remain, floor(seconds left to expires / 60))` with `remain` = `--remain`, or `DEFAULT_REMAIN` (5) when absent, and at most `MAX_REMAIN`; **below 1 minute left** `temp unlock` and `temp run` refuse (`<name> key of <owner>/<repo> ends in less than a minute: nothing unlocked`). `temp run` sets the fallback timer of `crypt-run` (60 minutes) **capped the same way**, and cancels it under the same rule.
+`--dry-run` of `unlock` and `run` writes and starts nothing and prints plain bash (`GNUPGHOME=$(mktemp -d -p /dev/shm genkey-gpg-XXXXXX)`, `GNUPGHOME=... gpg --batch --import < <folder>/gpg/secret.gpg`, `cd REPO && GNUPGHOME=... git-crypt unlock`, `gpgconf --kill gpg-agent`, `rm -rf`; for `run` the command and the `git-crypt lock`).
+
+**Printed lines** (stdout unless said; none holds an e-mail, an address or a key byte of a secret; S15):
+
+```
+create --kind gpg, per key:
+  <owner>/<repo> on <provider>: <folder>  (gpg key)
+  fingerprint <40 hex digits>
+  public key (give it to whoever adds it to the repository):
+  <the armored public key>
+  it ends <expires>; to add it, on the repository: genkey crypt-add-user REPO --public-key <folder>/gpg/public.gpg
+  (stderr, once, when --dir is not on a tmpfs: the advice line of 2.7)
+list: one more column at the end, KIND (ssh|gpg); FINGERPRINT is the 40 hex digits for a gpg key; AGENT is "-" for a gpg key; --json adds "kind" (keys sorted)
+revoke / expire, per gpg key:
+  revoked <owner>/<repo> of <name> (gpg key)        |   expired <owner>/<repo> of <name> (gpg key) (ended <expires>)
+  and for each gpg key, before the end of the output:
+  warning: <fingerprint> is still a user of <owner>/<repo> until the repository's admin runs genkey crypt-remove-user REPO --gpg <fingerprint>: a copy of its secret still unlocks until then, it keeps what it already read and the old history stays readable
+  (the warning of the ssh keys, "the public key stays registered at <provider> ...", is unchanged and printed once when an ssh key was taken back)
+temp unlock:
+  unlocked <owner>/<repo> with the temporary key of <name>
+  relock: <HH:MM:SS> (in <N> minutes, by systemd timer|background helper)        (as crypt-unlock; "relock: replaced the earlier timer; ..." when it replaced one)
+  relock capped at the end date of the key: <HH:MM:SS>                            (only when the cap shortened --remain or the default)
+  (stderr, first: warning: the git-crypt key stays in .git/git-crypt/ of this repository until it relocks at <HH:MM:SS> or until genkey crypt-lock)
+temp run: the command's own output and status; stderr "note: <owner>/<repo> was already unlocked: left unlocked" when found open; no extra line otherwise
+```
+
+**Refusals** (exit 1, before any change, as a `TempError`): those of `unlock` above; `the name <name> has no live gpg key for <owner>/<repo>`; `the repository <name> has no owner: give --owner OWNER or write OWNER/NAME`; `<dir> is not a git work tree` for `REPO`; `no tmpfs folder is available for a GPG key: nothing done`; `the kind is ssh or gpg`; `temp run` with no command after `--` is a usage error (2).
+
+**Tests the frozen text implies:** fixed clock and fake runner for `temp.py`; the **real** `gpg` and `git-crypt` in temporary repositories for `tempgpg.py` and the end-to-end test, one scratch `GNUPGHOME` per person, `HOME` and the store of the test in the test's own folders, every `gpg-agent` stopped, no throwaway folder left; `temp unlock` refuses an ended key although the ended key would still unlock (finding 4 is the reason: the test proves it with a hand-made `secret.gpg`); a user added before the end unlocks, one added after the end is refused by `add-gpg-user`; `expire` prints the warning and the exact command; after `crypt-remove-user` the ended key cannot unlock a fresh clone but reads the old commit; the relock is capped (a key with 10 minutes left and `--remain 60` relocks in at most 10, and says so; under a minute is refused); `list` shows both kinds (the KIND column last, `kind` in `--json`); the grep of S24 covers `temp.py`, `tempagent.py`, `tempgpg.py`, `docs/temp-keys.md` and `TUTOS/*temp*.md`; an ssh test of 2.7 passes unchanged.
+
 ## 3. The compatibility contract with atCGS
 
 A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
@@ -1517,6 +1633,9 @@ something is. Each has a test or a documented check.
 | S23 | **The agent.** One `ssh-agent` per name at `<dir>/<name>.sock` (a path over 100 bytes refused before any write); a live agent is reused, a stale socket and pid file replaced, a socket file that is not a socket refused; a process is signalled only after its `/proc/<pid>/cmdline` names `ssh-agent` and the socket; genkey never reads or uses the caller's own `SSH_AUTH_SOCK` or agent; the `ssh_config` lines go to the output or to a file given with `--ssh-config`, never to `~/.ssh/config` and never inside a git work tree |
 | S24 | **No network, no vocabulary.** `genkey temp` holds no provider token and makes no network call; it prints the public key and the repository and the caller registers it; `--name` is an opaque label that genkey never interprets; there is no built-in owner (`--owner` or `GENKEY_TEMP_OWNER`, else a bare name is refused); no code, message or document of it holds a word of a profile, a twin, an account rule or a login; no output line pairs an e-mail with a uid (S15) |
 | S25 | **No module reads a word of an error text.** What a caller needs to know about a refused git-crypt call is a typed field of the error, `GitCryptError.stdin_unsupported`, set in **one** function of `gitcrypt.py` from a table of the tool's own refusal texts (§2.8); a wrong key, a damaged key and a locked tree never set it; no other module matches a word of an error text to choose what to do |
+| S26 | **Temporary GPG key files.** A temporary GPG key is made in a throwaway home (S19) with no passphrase and its secret rests only in `<dir>/<name>/<owner>/<repo>/gpg/secret.gpg`, mode 0600 from the first byte in 0700 folders (a tmpfs advised, as S21); never in `<uid>.gpg.ukey`, the UniversalKey, the archive or the wallet; it enters a throwaway home from **stdin** only; the `--dir` rules, no network, no token and no built-in owner of S21 to S24 apply; no secret in an argument, an environment value, a log line or an exception text, and no `gpg-agent` or throwaway folder is left |
+| S27 | **The end date of a GPG key is genkey's, not git-crypt's.** The key is made with its own expiry equal to the lifetime, which only stops a **new** `add-gpg-user` (verified with git-crypt 0.6.0 and 0.8.0); **an ended secret key still unlocks a repository it was added to before its end**. So `temp unlock` and `temp run` refuse a key past `meta.toml`'s `expires` themselves, `revoke` and `expire` remove the secret, and **only the repository's admin closes the repository to the key, by `crypt-remove-user` with its rotation (S20)**: every `revoke` and `expire` of a GPG key says so with the exact command, says that a copy of the secret still unlocks until then, that what it already read is kept and that the old history stays readable, and never claims a revocation of the repository |
+| S28 | **Unlocking with a temporary key.** `temp unlock` and `temp run` ask no master password and read no crypt store; they refuse before any change (an ended key, a work tree that is not one, a key that is not a user of the repository, no tmpfs, under a minute left); they relock by the rules of S13 (never `--force`) **never later than the key's end date**, refuse a key with under a minute left, leave a repository found unlocked as found, and print the relock time and any cap |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
@@ -1539,6 +1658,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
 
 ## 5. What may never change
 
+- The temporary GPG key layout and names: `<folder>/gpg/{secret.gpg,public.gpg,meta.toml}` with `kind = "gpg"` and `fingerprint` (§2.9), the options `--kind`, `--remain` of `temp` and the verbs `temp unlock` and `temp run` once released.
 - The temporary key layout and names: `<dir>/<name>/<owner>/<repo>/{key,key.pub,meta.toml}` with the fields of §2.7, `<dir>/<name>.sock` and `.pid`, the alias `<provider>-<name>-<owner>-<repo>`, the options `--name`, `--dir`, `--repo`, `--owner`, `--lifetime`, `--ssh-config`, `--dry-run` and the environment value `GENKEY_TEMP_OWNER` once released.
 - The GPG file: `GPG_INFO = b"gk/gpg/v1"`, the file name `<uid>.gpg.ukey`, the JSON `v: 1` with its `keys` table and the fields of §2.6, one record per repository `OWNER/NAME`.
 - The index format and name: `INDEX_INFO = b"gk/index/v1"`, the file name `<uid>.id.ukey`, the JSON `v: 1` with its `hosts` table and the fields of §2.5, the marks `# >>> genkey >>>` and `# <<< genkey <<<`, the alias form `<server>-<label>` and the key name form with a label (§2.5): a key named, or a block written, by a released version must still be found.
