@@ -7,7 +7,7 @@
 **The one-line version.** sshKeyGen is one Python package, `sshKeyGen`, built around one
 class, `KeyGen`, with one command, `genkey`. This file states its architecture, its public
 interface (what a version bump is measured against), its compatibility contract with
-atCGS, and the security rules S1 to S20 that every change must keep.
+atCGS, and the security rules S1 to S24 that every change must keep.
 
 **What this document is.** The project's own specification, on top of the shared
 [DevSpecs.md](../../.distant/dev-sync/DevSpecs.md). Every rule there applies here; this
@@ -67,6 +67,8 @@ except inside the frozen derivation strings of §5.
 | `src/sshKeyGen/cleanup/` | The package of `genkey local-memory-clean-up` (§2.3): `report.py` (`CleanItem`, `CleanReport`, `LocalEnv`, `Seams`), `explore.py`, `clipboard.py` (places 1 and 2), `files.py` (places 3 to 5), `history.py` (place 8), `__init__.py` (`clean_up`, places 6 and 7) | Imports `keygen` and `gitcrypt`, never the reverse, so atCGS can still vendor `keygen.py` whole; asks no secret |
 | `src/sshKeyGen/archive.py` | `ArchiveError`, `ArchiveInfo`, `pack_store`, `unpack_store`, `archive_info`, `archive_name`, `check_pseudo`, `default_pseudo`, `ARCHIVE_SUFFIX` (§2.4 A2) | The sealed archive of the whole store. Imports `keygen` and `cleanup.report.safe_text`, never the reverse |
 | `src/sshKeyGen/secret.py` | `read_secret`, `wipe`, `is_tmpfs`, `adopt_from_wallet`, the three sources (§2.4 A4) | A git-crypt key from the wallet to the crypt store, no file. Imports `keygen`, `gitcrypt`; `wallet` only for types |
+| `src/sshKeyGen/temp.py` | `TempKey`, `TempError`, `parse_lifetime`, `check_dir`, `resolve_repos`, `alias`, `create`, `list_keys`, `revoke`, `expire` (§2.7 I1) | Temporary ssh keys per name, with an injected clock and runner. Imports `keygen`, never the reverse |
+| `src/sshKeyGen/tempagent.py` | `socket_path`, `pid_path`, `probe`, `held`, `serve`, `take_out`, `stop_if_empty`, `config_lines` (§2.7 I1b) | The ssh-agent of a name. Imports `keygen`, `temp` |
 | `src/sshKeyGen/gpg.py` | `GpgError`, `throwaway_home`, `make_key`, `add_user`, `remove_user`, `migrate`, `users`, `unlock`, `RotationReport` (§2.6 I2) | Runs `gpg` and git-crypt's GPG mode in a throwaway home on a tmpfs. Imports `keygen`, `gitcrypt`, never the reverse |
 | `src/sshKeyGen/index.py` | `UkeyIndex`, `HostRecord` (§2.5 H1) | The sealed index of Host records. Imports `keygen`, never the reverse |
 | `src/sshKeyGen/sshconfig.py` | `read_part`, `write_part`, `outside_part`, the marks (§2.5 H2) | genkey's marked part of `~/.ssh/config`. Imports `keygen`, never the reverse |
@@ -108,7 +110,7 @@ SemVer is measured against these, and nothing else
 
 | Surface | What is public |
 |---|---|
-| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`, `deploy`, `adopt`, `gpg-create`, `gpg-list`, `crypt-add-user`, `crypt-remove-user`, `crypt-migrate`, `crypt-users`), every documented option (among them `--name`, `--hosts-file`, `--address`, `--port`, `--gpg`, `--public-key`, `--no-rotate`, `--level`, `--host`, `--deploy`, `--dry-run`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
+| **The command** | `genkey` and `pixi run genkey`; its subcommands (`create`, `make-universal`, `load`, `export`, `passphrase`, `list`, `where`, `use`, `crypt-init`, `crypt-add`, `crypt-unlock`, `crypt-lock`, `local-memory-clean-up`, `wallet push`, `wallet pull`, `bck-up create`, `bck-up load`, `crypt-run`, `identity list`, `deploy`, `adopt`, `gpg-create`, `gpg-list`, `crypt-add-user`, `crypt-remove-user`, `crypt-migrate`, `crypt-users`, `temp create`, `temp list`, `temp revoke`, `temp expire`, `temp agent`), every documented option (among them `--name`, `--dir`, `--repo`, `--owner`, `--lifetime`, `--json`, `--ssh-config`, `--hosts-file`, `--address`, `--port`, `--gpg`, `--public-key`, `--no-rotate`, `--level`, `--host`, `--deploy`, `--dry-run`, `--pseudo`, `--out`, `--to-wallet`, `--from-wallet`, `--attachment`, `--remain`, `--force`), the short form `genkey EMAIL [GIT_PROVIDER] [HOST] [PROFILE]`, and the exit status (0 or not) |
 | **The Python API** | What `sshKeyGen.__all__` exports, and the public methods of `KeyGen` and `SshKey` |
 | **The files written** (and, for `local-memory-clean-up`, the two last lines of its output, which a script may read) | Key names (`id_ed25519_<provider>_<host>[_profile]`, …), the ssh config blocks, the UniversalKey file and the crypt store (§3) |
 
@@ -1212,6 +1214,166 @@ Refusals (exit 1, before any change): `<OWNER/NAME> already has a GPG key in thi
 
 **Tests the frozen text implies:** the gpg file never opens as a UniversalKey, the crypt store, the index or an archive and the reverse; the archive, `where`, `identity list`, the clean-up and the wallet round trip keep it; the real `gpg` and `git-crypt` in temporary repositories, one scratch `GNUPGHOME` per person: add, remove with the rotation (a fresh clone unlocks for the remaining person only, the removed one reads old commits), `--no-rotate`, `crypt-migrate`, a failure in the middle of a rotation restores the old state, `crypt-unlock` by the GPG key, no `gpg-agent` and no throwaway folder left; no secret in any argument or environment value.
 
+### 2.7 Temporary ssh keys (frozen 2026-12-23, ticket TempKeys, I1, I1b, I2, I3)
+
+`genkey temp` makes ssh keys that **end**: one per name and repository, with an end date, taken back at once by `revoke` or at their end by `expire`, served to a
+session by an ssh agent for a lifetime, so that the session never holds a private key in its home. A temporary key is **random**, belongs to no UniversalKey and is never in
+the archive or the wallet. genkey holds no provider token and makes no network call: it **prints** the public half and the repository it is for, and the caller registers
+it (D5). The word `--name` is a short opaque label (the shape of `check_label`: 1 to 16 lower case letters and digits, case-folded); genkey knows no meaning of a name, and no
+word of a profile, a twin, an account rule or a login. Owner's answers: D1 `--name`; D2 default lifetime `12h`, longest `30d`; D3 the private key is plain, mode 0600 in a 0700
+folder, no passphrase, a tmpfs advised and not required; D5 the caller registers the key; D6 ssh keys only; D7 `revoke` removes local files and says the public key stays registered;
+**there is no built-in owner**: a bare repository name needs `--owner` or the environment value `GENKEY_TEMP_OWNER`. Release: `MINOR`. Exit status as §2.1. Nothing here needs
+the master password or an e-mail.
+
+**What the real run showed (2026-12-23; `ssh-keygen`, `ssh-agent`, `ssh-add`, `ssh` and a real `sshd` on `127.0.0.1`, an agent of our own, every process killed):**
+`ssh-keygen -q -t ed25519 -N '' -C <comment> -f <file>` makes the key (0600) and its `.pub` (0644); `ssh-add -t <seconds> -` takes a private key from stdin (its name in the
+agent is `(stdin)`), and `ssh-add -t <seconds> <file>` takes a file; **`ssh-add -d <key>.pub` removes by the public file** (status 1, `agent refused operation`, when the key is not held; status 2,
+`Error connecting to agent`, when the agent is dead); `ssh-add -l` is status 0 with keys, 1 with `The agent has no identities.`, 2 with no agent; a unix socket path over **107 bytes** cannot be bound
+(`too long for Unix domain socket`); a socket file left by a dead agent blocks `ssh-agent -a` (`Address already in use`); and with `IdentityFile <key.pub>`, `IdentitiesOnly yes` and
+`IdentityAgent <socket>` ssh offers **only the key named**, taken from that agent, even when the agent also holds another key (a login with the right key succeeded, one with a key the server did
+not know failed without the other being offered).
+
+**I2, the layout and `meta.toml`** (the caller gives `--dir PATH`, required): `PATH` exists or its parent does; it is refused inside a git work tree (`<dir> sits inside a git work tree: nothing was written`);
+an existing `PATH` readable by group or others is refused (`<dir> is readable by others: chmod 700 it`); a new one is made 0700.
+
+```
+PATH/<name>/<owner>/<repo>/key        ed25519 private key, mode 0600, no passphrase
+PATH/<name>/<owner>/<repo>/key.pub    public key, mode 0644; comment temp-<name>-<owner>-<repo>
+PATH/<name>/<owner>/<repo>/meta.toml  mode 0600; every folder above it 0700
+PATH/<name>.sock, PATH/<name>.pid     the agent of the name (I3); .pid holds the process number, mode 0600
+```
+```toml
+name = "ci"
+repo = "org1/repo1"
+provider = "github"
+created = "2026-12-23T10:00:00Z"
+expires = "2026-12-23T22:00:00Z"
+serial = "a1b2c3d4"          # 8 random hex digits, so a key made again for one repository is another key
+# added when the key is taken back (the file stays, it holds no secret):
+# revoked = "2026-12-23T11:00:00Z"   or   expired = "2026-12-23T22:00:05Z"
+```
+A key made by hand in this layout, with these fields (`serial` and `revoked`/`expired` optional), is read by `list` and served by the agent. Unknown fields are ignored.
+
+**I1, in the new `src/sshKeyGen/temp.py`** (L1; imports `keygen`, never the reverse; the clock and the runner are injected so no test sleeps or needs a real tool):
+
+```python
+LIFETIME_DEFAULT = timedelta(hours=12); LIFETIME_MAX = timedelta(days=30); LIFETIME_MIN = timedelta(minutes=1)
+class TempError(KeyGenError): ...
+Runner = Callable[..., subprocess.CompletedProcess]                 # subprocess.run's shape
+@dataclass(frozen=True) class TempKey:
+    name: str; owner: str; repo: str; provider: str; created: datetime; expires: datetime; serial: str
+    folder: Path                                                    # PATH/<name>/<owner>/<repo>
+    state: str                                                      # "live" | "expired" | "revoked"
+    public: str = ""                                                # the public line, "" when the files are gone
+    fingerprint: str = ""                                           # keygen.fingerprint(public), "" when gone
+def parse_lifetime(text: str) -> timedelta: ...                     # ^[1-9][0-9]*[mhd]$, 1m to 30d; else TempError("the lifetime is 30m, 12h or 7d, from 1m to 30d")
+def check_dir(path: Path, *, create: bool) -> Path: ...             # absolute; the refusals of I2; create=True makes a missing last folder 0700
+def resolve_repos(repos: Sequence[str], owner: str) -> list[tuple[str, str]]: ...   # (owner, repo) pairs; a bare name with owner "" : TempError("the repository <name> has no owner: give --owner OWNER or write OWNER/NAME"); check_repo on each; duplicates refused
+def alias(provider: str, name: str, owner: str, repo: str) -> str: ...               # f"{provider}-{name}-{owner}-{repo}".lower()
+def create(directory: Path, name: str, repos: Sequence[str], lifetime: timedelta = LIFETIME_DEFAULT, *, provider: str = "github",
+           owner: str = "", now: Callable[[], datetime], runner: Runner = subprocess.run, dry_run: bool = False) -> list[TempKey]: ...
+def plan_create(...same arguments...) -> list[str]: ...             # the plain bash of a dry run, no file written
+def list_keys(directory: Path, name: str | None = None, *, now: Callable[[], datetime]) -> list[TempKey]: ...   # sorted by (name, owner, repo); a folder with a bad meta.toml is skipped and said
+def revoke(directory: Path, name: str, repos: Sequence[str] = (), *, owner: str = "", now, runner=subprocess.run, dry_run: bool = False) -> list[TempKey]: ...
+def expire(directory: Path, *, now, runner=subprocess.run, dry_run: bool = False) -> list[TempKey]: ...
+```
+
+`create` refuses, before anything is written: a bad `name` (`check_label`), a provider not in `PLATFORMS`, a `directory` refused by `check_dir`, a socket path of `PATH/<name>.sock` over 100 bytes, a repository that already
+has a live key under the name (`a key for <owner>/<repo> already exists under <name>: revoke it first`; a `revoked` or `expired` tombstone is replaced), two repositories that give one alias, a lifetime out of range, an `ssh-keygen` that fails
+(`ssh-keygen failed: <first stderr line>`, the folder it made removed). It makes each folder 0700 and runs `ssh-keygen -q -t ed25519 -N '' -C temp-<name>-<owner>-<repo> -f <folder>/key` (nothing secret in the argument), then
+`meta.toml`. `revoke` and `expire` first take each key out of its agent (I1b `take_out`), then remove `key` and `key.pub`, then add `revoked` or `expired` to `meta.toml`; a key already taken back is skipped. `expire` takes back
+every key of every name under `directory` whose `expires` is not after `now()`.
+
+**I1b, in the new `src/sshKeyGen/tempagent.py`** (L2; imports `keygen` and `temp`; runs `ssh-agent`, `ssh-add`, `ssh-keygen` through the injected runner; `SSH_AUTH_SOCK` of the caller is **never read**: every call sets its own):
+
+```python
+def socket_path(directory: Path, name: str) -> Path: ...    # PATH/<name>.sock ; TempError(f"the socket path would be {n} bytes: the limit is 100; use a shorter --dir") when over 100
+def pid_path(directory: Path, name: str) -> Path: ...       # PATH/<name>.pid
+def probe(directory: Path, name: str, *, runner=subprocess.run) -> str: ...      # "none" (no socket), "stale" (a socket, no answer: ssh-add -l status 2), "alive" (status 0 or 1)
+def held(directory: Path, name: str, *, runner=subprocess.run) -> set[str]: ...  # fingerprints the live agent holds; set() otherwise
+@dataclass(frozen=True) class ServeLine: status: str; key: TempKey; seconds: int = 0     # status "added" | "already held" | "expired"
+@dataclass(frozen=True) class ServeReport: name: str; socket: Path; started: bool; lines: tuple[ServeLine, ...]
+def serve(directory: Path, name: str, keys: Sequence[TempKey], lifetime: timedelta | None = None, *, now, runner=subprocess.run, dry_run: bool = False) -> ServeReport: ...
+def take_out(directory: Path, name: str, key: TempKey, *, runner=subprocess.run) -> str: ...      # "removed" | "not held" | "no agent" | "agent stopped"
+def stop_if_empty(directory: Path, name: str, *, runner=subprocess.run) -> bool: ...              # True when it stopped the agent
+def config_lines(directory: Path, keys: Sequence[TempKey]) -> str: ...                            # I3
+```
+
+`serve`: refuses a socket path over 100 bytes before anything; `probe`; `stale` removes the socket and the pid file; `none` or `stale` starts `ssh-agent -a <socket> -s` and reads `SSH_AGENT_PID` from its output into `pid_path` (0600); `alive` is **reused** (no second agent). For each **live** key that the agent does not already
+hold it runs `ssh-add -t <seconds> <folder>/key` with `SSH_AUTH_SOCK=<socket>`, `seconds = min(expires - now, lifetime)` (`--lifetime` shorter than the end date: the agent drops the key at the lifetime, the files stay, `temp agent` again serves it); an expired key is `expired` and not added. A socket
+file that is not a socket is refused. `take_out`: `probe` says `none`: `no agent`; `stale`: remove the stale socket and pid file, `no agent`; `alive`: `ssh-add -d <folder>/key.pub` (status 0 `removed`, status 1 `not held`); any other failure **stops the agent** (`agent stopped`) so that a revoked key is never left served.
+`stop_if_empty`: when `ssh-add -l` says no identities, `kill` (SIGTERM) the process in `pid_path` **only if** `/proc/<pid>/cmdline` holds `ssh-agent` and the socket path, remove the socket and pid file.
+
+**I3, the `ssh_config` lines and the socket.** One block per repository, the alias `alias(provider, name, owner, repo)`, blocks in sorted order, separated by a blank line, in this exact form (`HostName` is `PLATFORMS[provider][0]`; paths absolute and quoted):
+
+```
+Host github-ci-org1-repo1
+    HostName github.com
+    User git
+    IdentityFile "<PATH>/ci/org1/repo1/key.pub"
+    IdentitiesOnly yes
+    IdentityAgent "<PATH>/ci.sock"
+```
+
+**The commands:**
+
+```
+genkey temp create --name N --repo R [--repo R ...] [--owner OWNER] [--provider github|gitlab|codeberg] [--lifetime T] --dir PATH [--dry-run]
+genkey temp list [--name N] --dir PATH [--json]
+genkey temp revoke --name N [--repo R ...] [--owner OWNER] --dir PATH [--dry-run]
+genkey temp expire --dir PATH [--dry-run]
+genkey temp agent --name N [--name M ...] --dir PATH [--lifetime T] [--ssh-config FILE] [--dry-run]
+```
+
+`temp` is a group with a required second word (usage error 2 otherwise); `--name`, `--repo` and `--dir` are required where shown (usage error 2); `--owner` defaults to the environment value `GENKEY_TEMP_OWNER`; `--lifetime` defaults to `12h` for `create` and to none for `agent`.
+
+**Printed lines** (stdout; none holds an e-mail, an address or a private key byte; S15):
+
+```
+create, per key:
+  <owner>/<repo> on <provider>: <folder>
+  public key: <the public line>
+  register it as a READ-ONLY deploy key at <DEPLOY_URLS[provider] with the repository>; it ends <expires>
+  and once at the end, to stderr when --dir is not on a tmpfs:
+  advice: <dir> is not on a tmpfs: a key there is a plain file until it ends or is revoked
+list (tab separated, one header line):
+  NAME<TAB>REPOSITORY<TAB>FINGERPRINT<TAB>ENDS<TAB>STATE<TAB>AGENT
+  ci<TAB>org1/repo1<TAB>SHA256:...<TAB>2026-12-23T22:00:00Z<TAB>live<TAB>serving
+  (STATE live | expired | revoked; AGENT serving | idle | no agent, "-" for a key taken back; nothing to list: "no temporary key here")
+  --json: a list of objects with the keys name, repo, provider, fingerprint, created, expires, serial, state, agent, sorted by name then repo, keys sorted
+revoke / expire, per key:
+  revoked <owner>/<repo> of <name>            |  expired <owner>/<repo> of <name> (ended <expires>)
+  taken out of the agent of <name>             (only when the agent held it)
+  stopped the agent of <name>: no key is left  (only when it stopped it)
+  and once at the end:
+  warning: the public key stays registered at <provider> until you remove it there
+  (nothing to take back: "no temporary key to revoke" / "no temporary key has expired")
+agent, per name:
+  SSH_AUTH_SOCK=<socket>
+  agent of <name>: started | reused
+  added <owner>/<repo> until <ends> (<seconds> seconds) | already held <owner>/<repo> | expired <owner>/<repo>: not added
+  then the ssh_config lines (I3), or "ssh_config lines written to <FILE>" with --ssh-config
+```
+
+**Refusals** (exit 1, before any write, as a `TempError`): the ones named above plus `the key folder of <name> does not exist: nothing to serve` (`agent`, `revoke`), `<FILE> is ~/.ssh/config: genkey never writes there`, `<FILE> sits inside a git work tree`, and `the name <name> has no live key`.
+
+**`--dry-run`** writes and starts nothing and prints **plain bash** that, run by hand, gives the same layout and effects, one command per line (`create`: `mkdir -p -m 700 ...`, `ssh-keygen -q -t ed25519 -N '' -C ... -f ...`, `cat > <meta.toml> <<'EOF' ... EOF`, `chmod 600 ...`; `agent`: `ssh-agent -a <socket>`, `SSH_AUTH_SOCK=<socket> ssh-add -t <seconds> <key>`; `revoke` and `expire`: `SSH_AUTH_SOCK=<socket> ssh-add -d <key>.pub`, `rm -f <key> <key>.pub`). The plan is computed with the same clock and checks as the real run.
+
+**Judgements frozen at the G1 review (2026-12-23):**
+- `temp.py` also exports `OWNER_ENV = "GENKEY_TEMP_OWNER"` and `SOCKET_LIMIT = 100`; `list_keys`, `revoke` and `expire` take an optional `notes: list[str] | None` that collects what was skipped or said; `plan_revoke` and `plan_expire` return the plain bash of a dry run; `revoke` and `expire` take an `agent` seam (the module that runs the agent) for tests. The environment value is read **only** in `temp.py`.
+- `check_dir` refuses a folder with **any** group or other permission bit (mask `0o077`), not only read: `<dir> is readable by others: chmod 700 it`.
+- An existing `key` or `key.pub` blocks `create` for that repository **even past its end date**, until the key is revoked or expired (a tombstone with no key files is replaced). A failing `ssh-keygen` removes everything that call made, including the earlier keys of the same call.
+- `revoke` with `--repo` and no live key for it raises (`the name <name> has no live key`); without `--repo` it returns `[]` and the CLI prints `no temporary key to revoke`.
+- `list_keys` skips, and says so in `notes`, a folder whose `meta.toml` disagrees with its path (`name`, `repo`, `provider`) or cannot be read.
+- The dry-run bash makes **every parent** 0700 (`mkdir -p -m 700` once per level).
+- `serve` reports a key that is not live (expired, revoked) as status `expired` (`expired <owner>/<repo>: not added`); the three statuses stay. **When no key is live it starts no agent and creates no socket or pid file** (`started` is False, one `expired` line per key); a stale socket and pid file are removed only when an agent is about to start. `stop_if_empty` returns True only when it actually signalled the agent. With `dry_run=True` `serve` still runs the read-only `ssh-add -l` probe on its own socket.
+- The dry-run bash of `agent` is built in `cli.py` from the `ServeReport` (`ssh-agent -a <socket>` when it would start, then one `ssh-add -t` per key it would add). The AGENT column of `list` uses `probe` and `held` on genkey's own socket only.
+- `--ssh-config FILE` is **overwritten** on every run (a refresh), written 0600 atomically through a temporary file opened with `O_EXCL|O_NOFOLLOW` (a planted link is removed first), and a FILE that is a symbolic link is refused (`<FILE> is a symbolic link: nothing was written`) before any agent starts.
+- The tmpfs advice is printed by the CLI (`create`) through `secret.is_tmpfs`, to stderr.
+- The S24 vocabulary test greps `temp.py`, `tempagent.py`, `docs/temp-keys.md` and `TUTOS/*temp*.md` (the card `08_temp_keys.md`) for the four banned words; the ssh_config keyword `User` is no banned word. The tests start real `ssh-agent` processes in short folders under `/tmp` or `$XDG_RUNTIME_DIR` (never the caller's own agent), and kill each by the pid in its pid file whatever the test did.
+
+**Tests the frozen text implies:** the refusals; a fixed clock for every date; a fake runner for `temp.py`; for `tempagent.py` and the end-to-end test the **real** `ssh-agent`, `ssh-keygen`, `ssh-add` and `ssh -F <config> -G <alias>` in a temporary folder with `SSH_AUTH_SOCK` unset, every agent started killed by its pid at the end of the test (no agent, socket or folder left); `ssh -G` names that repository's key only; after `revoke` or `expire` `ssh-add -l` against the socket no longer shows the key, an agent with no key is stopped; a second `agent` run reuses the agent; a stale socket is replaced; a hand-made key is listed and served; the dry run's bash is run by the test and gives the same layout; a grep of `temp.py`, `tempagent.py`, `docs/temp-keys.md` and the card finds no word of a profile, a twin, an account rule or a login.
+
 ## 3. The compatibility contract with atCGS
 
 A change to any of these is a `MAJOR` of sshKeyGen and of atCGS together.
@@ -1272,6 +1434,10 @@ something is. Each has a test or a documented check.
 | S18 | **The GPG secret key.** It is sealed in `<uid>.gpg.ukey` (`gk/gpg/v1`, blob seal, one record per repository, never of a git-provider account) and in no other file: never in the crypt store or the UniversalKey, a file left behind, an argument, an environment value, a log line or an exception text. It has **no passphrase of its own**: it is made with an empty one and sealed under the master password, which is its only protection, so a stolen file is attacked as a UniversalKey is (S3, the answer of §4); S9 governs a passphrase a person types, and no such passphrase exists, a second one would protect nothing the master password does not |
 | S19 | **The throwaway home.** Any `gpg` or `git-crypt` call that needs a key runs with `GNUPGHOME` on a fresh 0700 folder on a tmpfs (`is_tmpfs`; none: refuse and do nothing); the secret key enters it from stdin only; the folder holds `gpg.conf` with `trust-model always`; at the end, whatever happens, `gpgconf --kill gpg-agent` stops the agent gpg started for it, the files are overwritten and the folder removed (gpg-agent outlives the call otherwise); a `GNUPGHOME` path is no secret |
 | S20 | **Removal and rotation.** `crypt-remove-user` refuses before any change (not a work tree, uncommitted or staged changes, locked, not a user, no user left, a remaining user's public key not held), rotates by the verified sequence of §2.6 and restores the old state on failure; it **never claims a revocation it cannot make**: the removed user keeps what they already read, the old history stays readable with the old key, and old clones keep it, said in every output; `--no-rotate` removes the file only and says it revokes nothing already granted; `crypt-migrate` drops the symmetric key from the crypt store and says the same |
+| S21 | **Temporary key files.** A temporary key is a random ed25519 key made by `ssh-keygen` into `<dir>/<name>/<owner>/<repo>/key`, mode 0600 in 0700 folders, with no passphrase (it ends; its protection is its place and its end date; a tmpfs is advised on stderr and not required, unlike S19, because an agent keeps these folders across a session); `--dir` is required, never inside a git work tree and, once it exists, not readable by others; a key file is never overwritten; no temporary key is ever in the UniversalKey, the archive or the wallet; nothing secret is in an argument, an environment value, a log line or an exception text |
+| S22 | **End and revocation.** The lifetime is 1 minute to 30 days (default 12 hours) and the end date is `now + lifetime`; `ssh-add -t` never exceeds the time left; **`revoke` and `expire` take a key out of its agent before they delete its files** and stop that agent when the removal fails or no key is left, so a revoked key is never served; they remove local files only and **always say that the public key stays registered at the provider until the caller removes it there**, and never claim otherwise; `meta.toml` stays as the reminder |
+| S23 | **The agent.** One `ssh-agent` per name at `<dir>/<name>.sock` (a path over 100 bytes refused before any write); a live agent is reused, a stale socket and pid file replaced, a socket file that is not a socket refused; a process is signalled only after its `/proc/<pid>/cmdline` names `ssh-agent` and the socket; genkey never reads or uses the caller's own `SSH_AUTH_SOCK` or agent; the `ssh_config` lines go to the output or to a file given with `--ssh-config`, never to `~/.ssh/config` and never inside a git work tree |
+| S24 | **No network, no vocabulary.** `genkey temp` holds no provider token and makes no network call; it prints the public key and the repository and the caller registers it; `--name` is an opaque label that genkey never interprets; there is no built-in owner (`--owner` or `GENKEY_TEMP_OWNER`, else a bare name is refused); no code, message or document of it holds a word of a profile, a twin, an account rule or a login; no output line pairs an e-mail with a uid (S15) |
 
 **Before merging a change under `src/`**, answer: *if my store were stolen tomorrow, would
 the password hold?* The edit-time reminder (`.claude/hooks/security-reminder.py`) asks
@@ -1294,6 +1460,7 @@ randomness: TUTOS/02 tells the user to draw it at random, and that is the rule.
 
 ## 5. What may never change
 
+- The temporary key layout and names: `<dir>/<name>/<owner>/<repo>/{key,key.pub,meta.toml}` with the fields of §2.7, `<dir>/<name>.sock` and `.pid`, the alias `<provider>-<name>-<owner>-<repo>`, the options `--name`, `--dir`, `--repo`, `--owner`, `--lifetime`, `--ssh-config`, `--dry-run` and the environment value `GENKEY_TEMP_OWNER` once released.
 - The GPG file: `GPG_INFO = b"gk/gpg/v1"`, the file name `<uid>.gpg.ukey`, the JSON `v: 1` with its `keys` table and the fields of §2.6, one record per repository `OWNER/NAME`.
 - The index format and name: `INDEX_INFO = b"gk/index/v1"`, the file name `<uid>.id.ukey`, the JSON `v: 1` with its `hosts` table and the fields of §2.5, the marks `# >>> genkey >>>` and `# <<< genkey <<<`, the alias form `<server>-<label>` and the key name form with a label (§2.5): a key named, or a block written, by a released version must still be found.
 - The printed lines of S15 (`main identity: opens its UniversalKey`, `identity <N>: ...`, `wallet: bitwarden, one item added (made <TS>)`, `using the archive made at <TS>`, `made <date>`) and the rule that no line pairs an e-mail with a uid.
