@@ -145,6 +145,7 @@ and lists its commands.
 | `local.py` | `LocalSpace`, `CgsParts`, `LocalSpaceError`, `LOCAL_PATTERN`, `REPO_ID_PATTERN`, `STATE_PATTERN` |
 | `whois.py` | `Whois` (`ask`, `kyc`, `keys`, `has_crypt`), `WhoisError`, `Runner`, `run`, `GENKEY`, `WHERE_TIMEOUT`, `PUBLIC_KEY_PATTERN` |
 | `connect.py` | `TwConnect`, `GateSession`, `Answer`, `AnswerError`, `Refused`, `RegistrationRequest`, `check_state`, `EXIT_SERVED`, `EXIT_USAGE`, `EXIT_REGISTER`, `EXIT_TRANSFER`, `EXIT_GATE`, `SSH_TIMEOUT`, `CONNECT_TIMEOUT`, `GATE_ALIAS_PATTERN` |
+| `interactive.py` | `Prompter`, `is_interactive`, `known_gates`, `create_ukey` |
 | `cli.py` | `main`, `build_parser` |
 
 `__init__.py` exports `__version__` alone and imports no module, so the
@@ -214,8 +215,10 @@ never through a shell:
 | Program | Exactly | Why |
 |---|---|---|
 | genkey (sshKeyGen) | `genkey where`; `genkey list --public --email EMAIL` | the KYC: whether X has a ukey and an adminSys-secrets key (a `crypt` row), with no password; then its public lines, the master password typed into genkey |
+| sshKeyGen, adminSys (libraries) | `sshKeyGen.cli.main(["create", "--universal", ...])`; `adminsys.hosts.load_inventory()` | interactive only (owner, 2026-12-23): htbs makes X's UniversalKey in its own process, and lists the GATE names, lower-cased, never an address; both imported inside the function, so a missing one is no error |
 | ssh | `ssh -o ConnectTimeout=15 ALIAS tw-connect NAME` | asks the GATE; as-usrx's forced command is `asys tw-connect` |
 
+- **Interactive** only when stdin and stdout are a terminal and not `--dry-run`: htbs asks the GATE (the record's by default), the e-mail and whether to make a missing UniversalKey. Otherwise its behaviour and exit codes are unchanged. **The master password is never asked by htbs**: genkey asks it, in the same process.
 - **htbs never runs asys**, and never runs cgitsync, on X or on the host.
   asys, on the GATE, consumes NAME and serves TWX; as-orx runs cgitsync there.
 - **ComplexGitSync is a library on X**, used only to check the STATE the
