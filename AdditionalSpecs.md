@@ -188,6 +188,7 @@ TOML strings with `json.dumps`, and needs no TOML writer.
   `transfer` (`gitlab:htas1`) and `secrets` (`github:flipoyo/adminSys-secrets`, the repository that holds the GATE ids). `state` is the release tag of a Merkle root,
   written by `cgitsync release freeze`, and leads straight to a GitTree State;
   `""` means no release yet. **Tags are made by cgitsync only, for a release.**
+- **A private twin** (the https clone asks a password, which git is never allowed to ask on the terminal) is answered `Private twin only, you must present a ukey.`; the ukey is then checked: none gives `ukey create` (the genkey command is printed, exit 3), one gives `ukey passwd` (the default GATE, the master password typed into genkey). The GATE names are in capitals (`MOLO1`, the prompt `GATE [MOLO1]`); the ssh alias is their lower case.
 - **The twin is installed by ORX**: an unknown X sends the request I1, which invites ORX to register the key and to install the twin's repository on the GATE in its current state. A repository known to the GATE is always ready; the GATE serves nothing for a twin whose repository it does not know (exit 5). A DEVX then chooses the state, a `.gts`, with `cgitsync release load`.
 - **The KYC** (Know Your Consumer, owner, 2026-12-23) comes before any GATE:
   `genkey where`, with no password. No ukey: no GATE is asked, and the twin is
