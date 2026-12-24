@@ -223,8 +223,10 @@ def cmd_apply(args: argparse.Namespace) -> int: ...    # same, then engine.apply
 | `asys users GATE.toml` | `--root PATH`, `--yes` | profiles, logins, groups, ACLs: prints its plan, asks, applies (§8.16.7) |
 | `asys system GATE.toml` | `--root PATH`, `--yes` | the system roles of the declaration (`base`, `build`, `ssh-harden`) |
 | `asys rebuild host --ref REF` | `--dir PATH`, `--root PATH`, `--yes` | `/opt/adminSys` at `REF`, `pixi install -e py`, root-only rights |
-| `asys rebuild twin ACCOUNT GATE.toml` | `--dev STR`, `--root PATH`, `--yes` | the twin's environment, through `tw-serve` |
+| `asys rebuild twin ACCOUNT GATE.toml` | `--dev STR`, `--root PATH`, `--yes` | the twin's environment, bootstrapped as its account (§8.17.10) |
 | `asys twin-ready GATE.toml [ACCOUNT]` | `--deep`, `--root PATH` | read-only: ORX, DEVX and USRX readiness; exit 4 when not ready |
+| `asys tw-connect NAME`, `asys twin install NAME` | `--dry-run` | serve a twin on a serving GATE (§8.17.9) |
+| `asys register FILE\|-`, `asys unregister LOGIN` | `--gate`, `--dry-run`, `--yes`; `register`: `--profile`, `--login` | add or remove a login of the GATE (§8.17.9) |
 | `asys --help`, `-h` | | usage of the commands above |
 | `asys --version` | | `adminsys.__version__` |
 
@@ -247,8 +249,8 @@ def cmd_apply(args: argparse.Namespace) -> int: ...    # same, then engine.apply
   `SafetyRefusal`), `4` not ready (`twin-ready` only, §8.16.7).
 - **The four verbs** (AccessProfiles, §8.16.7) select roles as `--role` does and add no engine
   code; `plan` and `apply` still run every role. For the role `twin-host` the command line passes
-  `twins`, `profiles` and `orx`, for `tw-connect` `twins`; `gate`, `twin-host` and `tw-connect`
-  need a GATE.toml.
+  `twins`, `profiles` and `orx`, for `tw-connect` `twins` (what a serving GATE and `host-entry`
+  add is §8.17.9); `gate`, `twin-host`, `tw-connect` and `host-entry` need a GATE.toml.
 - `apply` without `--yes` shows the plan and asks `[y/N]` on a terminal; with no terminal
   and no `--yes` it refuses (exit 3).
 - `pixi run asys --help` and the installed `asys` print the same, by construction: one
@@ -859,7 +861,7 @@ A group name is at most 32 characters, so an account is at most **27** (32 minus
 | `/home/<account>` | `<account>:<account>`, `0750` (the ACL mask) + ACL of `as-devx`, `as-usrx` (§8.16.5) | the twin's home, N5: its content to the first level is `rwx` for DEVX and `r-x` for USRX; `.ssh`, `.gnupg` and `.cgs` have **no ACL** (N1) | the account; DEVX writes, USRX reads |
 | `/var/lib/twin-keys/<account>` | `<account>:as-orx`, `2750` | N3, made by the role `tw-connect` | the account; ORX reads |
 | `/home/as-orx`, `/home/as-devx`, `/home/as-usrx` | `<profile>:<profile>`, `0700` | the homes of the profile users (D2) | nobody |
-| `/usr/local/bin/tw-connect`, `/usr/local/lib/tw/tw-serve`, `/etc/sudoers.d/tw-connect` | `root:root`, `0755`, `0755`, `0440` | the connection of a profile to a twin (§8.16.6) | root writes; profiles run |
+| `/usr/local/bin/tw-connect`, `/usr/local/lib/tw/{tw-gate,tw-keys}`, `/etc/sudoers.d/tw-connect` (serving GATE only) | `root:root`, `0755`, `0755`, `0440` | the connection of a profile to a twin (§8.16.6) | root writes; profiles run |
 | `/home/<account>/.cgs` | `<account>:<account>`, the account's default mode (not forced) | parent of the UniversalKey place; also holds the Operating Spaces the account installs | the account |
 | `/home/<account>/.cgs/.ukey` | `<account>:<account>`, `0700` | an empty folder, the only UniversalKey place (genkey's `~/.cgs/.ukey`; was `/home/<account>/.ukey` until Molo1Takeover) | the account |
 | `/data/twin/<account>/dvc-store/`, `/data/twin/<account>/.dvc-cache/` | inside the `2770` place above | a twin's DVC remote store and cache on a host (Molo1Takeover D3); no shared cache across twins | the account and the twin's DEVX group |
@@ -879,8 +881,8 @@ project such as cawaqs, with the toolchain (gcc, gfortran, make, bison, flex) fr
 never the host's compilers. A GATE's host therefore needs only what the role `base` installs
 (git, pixi). adminSys writes this rule; it never writes the twin's task.
 
-**What a profile runs as.** A profile never gets a shell as an account; it runs `tw-serve`
-through `sudo` as the account and the group `devx-<account>` or `usrx-<account>` (§8.16.6).
+**What a profile runs as.** A profile never gets a shell as an account or as another user; on a
+serving GATE it runs one command through `sudo`, `tw-gate` (§8.16.6).
 
 **What runs as whom.** The pipeline runs as the twin's account, called by the ORX account. It
 reads `/var/twin/<account>` and `/data/twin/<account>`, writes its outputs to
@@ -1334,6 +1336,10 @@ wins. Owner answers of 2026-12-22 (D1 to D10 and the naming of twins) are settle
 The tutorial and the security levels are published as `TUTOS/Groups-logins-ACL.md` and
 `TUTOS/Host-security-levels.md`; they cite this section and repeat none of it.*
 
+*Amended on 2026-12-24 by §8.17 (ticket `GateServe`): rule 6 of §8.16.1, `TwConnectRole` and
+`GateRole` of §8.16.5, all of §8.16.6, the `serve-*` checks and `rebuild twin` of §8.16.7. Where
+they differ, §8.17 wins.*
+
 ```mermaid
 graph TD
     TOML["GATE.toml<br/>[host] orx · devx · usrx · [[twin]]"] -->|"load_gate"| G["Gate<br/>profiles · orx · twins"]
@@ -1378,9 +1384,8 @@ The rules, each a test of its lane:
    and a plan that finds an ACL on one removes it (`setfacl -R -b`).
 5. **ACLs before removals.** In the order of §8.16.5 every resource that sets an ACL or a mode is
    listed before every `GroupMembers`.
-6. **A profile reaches a twin only through `tw-serve`**, run through
-   `/etc/sudoers.d/tw-connect` (§8.16.6). No profile gets a shell as an account, and no rule gives
-   `ALL`.
+6. **A profile reaches a served twin only through `tw-connect`**, whose one sudo rule runs
+   `tw-gate` (§8.16.6). No profile gets a shell as an account, and no rule gives `ALL`.
 7. **`as-` is reserved**, as login and as account (§8.16.3).
 8. **`[[person]]` is refused**, with its reason (§8.16.3).
 9. **USRX never reads `/data`**: no mode or ACL of `/data/twin/a` names `as-usrx` or `usrx-a`.
@@ -1589,68 +1594,83 @@ and `.cgs` as its first three values, in that order (`readiness.py` reads them s
 it). `TwinHostRole` never lists `/var/lib/twin-keys` (TW's) nor a file. A test asserts rules 2 to 5 of
 §8.16.1 on the returned list.
 
-**`TwConnectRole.resources(host)`**: `[]` when there are no twins. Otherwise: `Directory(
-"/usr/local/lib/tw", "root", "root", "0755")`; `File("/usr/local/lib/tw/tw-serve", <share/tw/tw-serve>,
-"root", "root", "0755")`; `File("/usr/local/bin/tw-connect", <share/tw/tw-connect>, "root", "root",
-"0755")`; `Directory("/var/lib/twin-keys", "root", "root", "0755")`; per twin `Directory(
-"/var/lib/twin-keys/<a>", a, "as-orx", "2750")`; last `File("/etc/sudoers.d/tw-connect", <generated,
-§8.16.6>, "root", "root", "0440", check_cmd="visudo -cf {path}")`. The script text is read from the
-repository root (`ADMINSYS_ROOT`, else `Path(__file__).resolve().parents[3]`) at call time.
-**The sudoers check lives in the role, not in `os/<family>/`**: `visudo` and `/etc/sudoers.d`
-are the same on both families, so `CLASSIFICATION.md` and `os/` do not change. The role needs
-`twin-host` before it (the account and `as-orx` exist); `GateRole` lists it so.
+**`TwConnectRole`**: its resources are §8.16.6 (rewritten for `GateServe`). The sudoers check
+lives in the role, not in `os/<family>/`: `visudo` and `/etc/sudoers.d` are the same on both
+families, so `CLASSIFICATION.md` and `os/` do not change. It needs `twin-host` before it;
+`GateRole` lists it so.
 
 **`RebuildHost.resources`** (D4): `Run("host checkout", "git -C <path> fetch --quiet && git -C <path>
 checkout --detach <ref>", requires=(<path>/.git,))`, `Run("host environment", "cd <path> && pixi
 install -e py")`, `Run("host rights", "chown -R root:root <path> && chmod -R go-w <path>")`. `ref` is
-`^[A-Za-z0-9][A-Za-z0-9._/-]*$`, else `ValueError`. **`RebuildTwin.resources`** (D4): one
-`Run("twin <a>", "sudo -u <a> -g usrx-<a> -H /usr/local/lib/tw/tw-serve <a> <recipe> usr")`, with
-`dev` the dev form of §8.16.6; `requires=("/usr/local/lib/tw/tw-serve",)`. asys calls the
-twin's tasks and never writes them.
+`^[A-Za-z0-9][A-Za-z0-9._/-]*$`, else `ValueError`. **`RebuildTwin.resources`** (D4): one `Run("twin <a>", ...)`, the twin's recipe bootstrapped as
+its account (§8.17.10; `--dev STR` picks the dev recipe); it requires that `.cgs`. asys never
+writes the twin's tasks.
 
-#### 8.16.6 tw-connect, tw-serve and the sudoers rule (lane TW)
+#### 8.16.6 tw-connect, tw-gate and the sudoers rule (ticket GateServe, lane WAY)
 
-The two scripts are `share/tw/tw-connect` and `share/tw/tw-serve` in the repository (bash,
-executable, shellcheck-clean), the real MOLO1 scripts ported to English with no logic change but
-the naming below. Installed as `/usr/local/bin/tw-connect` and `/usr/local/lib/tw/tw-serve`,
-`root:root`, `0755`. They carry no address, key or login.
+*Rewritten 2026-12-24 by the F0 of ticket `GateServe`. It replaces `tw-serve`, the per-account
+sudoers lines and the forms `tw-connect $TW $i` and `dev <str>` of 0.7.0. The owner's words
+and HTBS 0.7.0 (`docs/tw-connect.md`) win: htbs sends `tw-connect NAME` and nothing else. The
+rest of the server side is §8.17.*
 
-`tw-serve` puts `/usr/local/bin` first on its `PATH`: `pixi` is one file there, and the
-`secure_path` of the RHEL family leaves that folder out (found 2026-12-24 by `tests/sandbox`).
-
-**Naming (owner, 2026-12-22).** `$TW` is the twin's name, its project name (`^[a-z][a-z0-9]*$`).
-`$i` is its generation, an integer `>= 1`, and refers to a `.cgs` file; with no `$i` the twin is
-its latest generation, the main branch of the project.
-
-| Given | Account | Recipe | Dev recipe |
-|---|---|---|---|
-| `$TW $i` | `ht-$TW-$i` | `/home/<account>/.config/$TW-$i.cgs` | `.config/$TW-$i-dev-<str>.cgs` |
-| `$TW` | `ht-$TW` | `/home/<account>/.config/$TW.cgs` | `.config/$TW-dev-<str>.cgs` |
-
-The recipe name `<recipe>` is `$TW-$i` or `$TW`, and is the account without its `ht-` prefix; for
-an account that does not start with `ht-` it is the account. The groups follow the account:
-`devx-<account>`, `usrx-<account>`, `<account>`, and the 27-character limit is the account's.
-
-- **`tw-connect $TW [$i] [dev <str>]`**: usr mode with no `dev`, dev mode with it; `<str>` is
-  `^[a-z0-9][a-z0-9-]{0,30}$`. MOLO1's `<name> <i>` is `$TW $i`, still accepted. Refusals as on
-  MOLO1: bad usage 2, no such account 3, missing profile 4. It checks the account exists and the
-  caller's profile for the message only; the real control is sudo. It runs
-  `sudo -u <account> -g devx-<account> -H /usr/local/lib/tw/tw-serve <account> <recipe> dev <str>`
-  or `... -g usrx-<account> ... <account> <recipe> usr`.
-- **`tw-serve <account> <recipe> usr` / `<account> <recipe> dev <str>`**: runs as the account
-  (it refuses any other identity, exit 5, and a recipe that is not the account without `ht-`,
-  exit 2; it serves accounts matching `^[a-z][a-z0-9-]*$` only, which `ht-$TW(-$i)` always does), interprets `$HOME/.config/<recipe>.cgs` (dev:
-  `<recipe>-dev-<str>.cgs`) with `pixi run cgitsync bootstrap`, and refuses a missing recipe
-  (exit 3).
-- **The sudoers rule**, generated from the declared twins, one pair of lines per account `a`
-  (a header comment first, no other line):
-
-```
-%as-devx            ALL=(a : devx-a) NOPASSWD: /usr/local/lib/tw/tw-serve a <recipe> dev *
-%as-usrx, %as-devx  ALL=(a : usrx-a) NOPASSWD: /usr/local/lib/tw/tw-serve a <recipe> usr
+```mermaid
+graph LR
+    X["X's login<br/>in as-usrx"] -->|"tw-connect NAME"| C["/usr/local/bin/tw-connect"]
+    C -->|"sudo -n, one command"| G["/usr/local/lib/tw/tw-gate NAME<br/>root"]
+    G --> A["asys tw-connect NAME<br/>root"]
+    A -->|"runuser"| O["as-orx: keys, cgitsync,<br/>every read and write in /var/.cgs"]
 ```
 
-ORX keeps full sudo. Nothing else is granted (rule 6 of §8.16.1).
+Scripts, bash, shellcheck-clean, in `share/tw/`, installed `root:root`:
+
+| Source | Installed as | Mode |
+|---|---|---|
+| `share/tw/tw-connect` | `/usr/local/bin/tw-connect` | `0755` |
+| `share/tw/tw-gate` (template, `@ADMINSYS_ROOT@`) | `/usr/local/lib/tw/tw-gate` | `0755` |
+| `share/tw/tw-keys` (template, `@ADMINSYS_ROOT@`) | `/usr/local/lib/tw/tw-keys` | `0755` |
+
+`share/tw/tw-serve` is removed. asys removes nothing from a host.
+
+- **`tw-connect NAME`.** Exactly one argument matching `^[a-z][a-z0-9]*$`, else exit 2. A caller
+  not in `as-usrx` exits 3, with a message. Then `exec sudo -n /usr/local/lib/tw/tw-gate "$1"`.
+  Nothing on stdout but what `tw-gate` prints.
+- **`tw-gate NAME`** (root). Checks the argument count and the same pattern again (sudo's `*`
+  matches anything), then `exec @ADMINSYS_ROOT@/.pixi/envs/py/bin/python -I -B -m adminsys
+  tw-connect "$1"`. It takes no path, option or variable from the caller; `-I` ignores the
+  caller's environment and folder, and sudo resets the environment.
+- **The sudoers file** `/etc/sudoers.d/tw-connect`, `0440`, checked by `visudo -cf`, holds exactly:
+
+```
+# Managed by adminSys (role tw-connect): do not edit.
+Defaults!/usr/local/lib/tw/tw-gate env_reset
+%as-usrx ALL=(root) NOPASSWD: /usr/local/lib/tw/tw-gate *
+```
+
+Every profile is in `as-usrx` by the cascade. ORX keeps full sudo. No profile gets a shell as
+another user. No regular expression is used in sudoers (the RHEL family's sudo has none).
+
+```python
+# roles/tw_connect.py  (WAY)
+class TwConnectRole(Role):      # name "tw-connect"; ROLE = TwConnectRole
+    def __init__(self, twins: Sequence[Twin] = (), serve: ServeConfig | None = None) -> None: ...
+def render_serve_toml(serve: ServeConfig, root: Path) -> str: ...
+```
+
+`resources(host)`, in order: when `twins` is not empty, `/var/lib/twin-keys` and one folder per
+twin, as in 0.7.0. When `serve` is not None: `Directory("/usr/local/lib/tw")`, `File` of
+`tw-gate`, `File` of `tw-keys`, `File` of `tw-connect`, `Directory("/etc/adminsys", root, root,
+"0755")`, `File("/etc/adminsys/serve.toml", render_serve_toml(...), "root", "root", "0644")`,
+and last the sudoers `File`. Both empty: `[]`. `@ADMINSYS_ROOT@` is the checkout the role runs
+from (`ADMINSYS_ROOT`, else `parents[3]`). When `serve` is not None, the role raises
+`SafetyRefusal` unless only root can change what serving runs: no entry that is not owned by
+root, or is writable by others, or by a group other than root, (a) in the checkout folder
+itself and each folder above it (a sticky folder passes the write test), and (b) anywhere
+under its `src`, `.pixi/envs/py`, `.pixi/envs/cgs` and `sshKeyGen` (links not followed; an
+absent one of the last two is not an error). `py` is what root runs for any registered login;
+`cgs` and `sshKeyGen` run as as-orx with its keys. One read-only `find` (`-print -quit`), and
+the refusal names the path found. The checkout path is resolved first; `.pixi` and
+`.pixi/envs` are looked at alone, not through. Since links are not followed, a tree that root
+itself replaced by a link (detached environments) is not looked into.
 
 #### 8.16.7 The four verbs, and `twin-ready` (lane CV)
 
@@ -1663,12 +1683,12 @@ the declaration. Exit codes are §8.2's, plus **4**, not ready.
 | `asys users GATE.toml` | `twin-host` (options: `twins`, `profiles`, `orx` of the Gate) | profiles, logins, groups and members, ACLs, answer places |
 | `asys system GATE.toml` | the roles of `[gate] roles` among `base`, `build`, `ssh-harden`, in the declared order | the system level; none of them declared is a usage error |
 | `asys rebuild host --ref REF [--dir PATH]` | `rebuild-host` | `/opt/adminSys` at `REF`, `pixi install -e py`, root-only rights; no GATE.toml |
-| `asys rebuild twin ACCOUNT GATE.toml [--dev STR]` | `rebuild-twin` | the account's environment, through `tw-serve` |
+| `asys rebuild twin ACCOUNT GATE.toml [--dev STR]` | `rebuild-twin` | the account's environment, bootstrapped as the account (§8.17.10) |
 | `asys twin-ready GATE.toml [ACCOUNT] [--deep] [--root PATH]` | none: read-only | the readiness of each declared twin, or of ACCOUNT |
 
 `users`, `system`, `rebuild` take `--root PATH` and `--yes` as `apply`. `role` options of the
 CLI: `twin-host` gets `twins`, `profiles` and `orx`; `tw-connect` gets `twins`; both need a
-GATE.toml. A role name `gate`, `twin-host` or `tw-connect` without one is a usage error.
+GATE.toml. §8.17.9 adds to these on a serving GATE. A role name `gate`, `twin-host` or `tw-connect` without one is a usage error.
 
 Each probe of a place is `runuser -u <profile> -- bash -c 'test ...'`: the builtin asks the kernel.
 An external `test` that reads mode bits only (uutils, on Ubuntu) ignores every ACL.
@@ -1688,6 +1708,9 @@ def twin_ready(host: HostProtocol, gate: Gate, accounts: Sequence[str] = (),
 def render_readiness(reports: Sequence[Readiness]) -> str: ...
 ```
 
+On a serving GATE, when no ACCOUNT is asked, one more report, `(serve)`, holds the host checks
+`plan-empty`, `gate-usr`, `cgs-env` and `genkey-env` (§8.17.10).
+
 `twin_ready` changes nothing and only reads (`runuser -u <profile user> -- bash -c 'test ...'`, `sudo -l -U
 <profile user> ...`, `getfacl`); it needs root to act as the profile users, and raises
 `NotRootError` otherwise (exit 3). Its checks, by `name`:
@@ -1696,10 +1719,9 @@ def render_readiness(reports: Sequence[Readiness]) -> str: ...
   `var-readable` (`as-orx` reads `/var/twin/a`), `keys-readable` (`/var/lib/twin-keys/a`),
   `acl-tree` (the `TreeAcl` is `=`, at `depth=None` with `deep`).
 - **DEVX**: `data-writable` (`as-devx` writes `/data/twin/a`), `home-readable`, `home-secrets-denied`
-  (`.ssh`, `.gnupg`, `.cgs` of the home are refused), `var-denied`, `serve-dev` (`sudo -l -U as-devx`
-  lists `tw-serve a <recipe> dev`).
+  (`.ssh`, `.gnupg`, `.cgs` of the home are refused), `var-denied`.
 - **USRX**: `data-denied` (`as-usrx` is refused `/data/twin/a`), `var-denied`, `home-readable`,
-  `home-not-writable`, `serve-usr`, `serve-dev-denied`.
+  `home-not-writable`. The serving checks are §8.17.10.
 
 A check that cannot run is `ok=False` with its reason. An undeclared account is a `ValueError`
 of `twin_ready` (exit 1); for `rebuild twin` it is a usage error (exit 2). **Output**: per account a line `twin <a>`,
@@ -1708,7 +1730,7 @@ of <m> twin(s)`. Exit **0** when every check of every report is ok, **4** otherw
 
 #### 8.16.8 Files, guards, lint
 
-- New files: `share/tw/tw-connect`, `share/tw/tw-serve`, `src/adminsys/resources/{tree_acl,file,run}.py`,
+- New files of `AccessProfiles` (`tw-serve` was removed by `GateServe`): `share/tw/tw-connect`, `src/adminsys/resources/{tree_acl,file,run}.py`,
   `src/adminsys/roles/{tw_connect,rebuild_host,rebuild_twin}.py`, `src/adminsys/readiness.py`, and
   their tests. Removed: `Person`, `PERSON_LEVELS`, `Gate.persons`. `docs`-side names:
   `TUTOS/Groups-logins-ACL.md` and `TUTOS/Host-security-levels.md`.
@@ -1751,3 +1773,477 @@ Merge order, each after the orchestrator passes it: PF, RS, TW, TH, CV.
 | D9 | Depth of `TreeAcl` | the directory (a `Directory`), its default ACL, the first level; `twin-ready --deep` the whole tree |
 | D10 | `molo1-groups.sh` | the owner deletes it from MOLO1 after the closure row holds |
 | — | Profiles | host-wide; `[[person]]` refused; §8.13.7 D1, D5, D6 superseded; asys takes over tw-connect, tw-serve, `/etc/sudoers.d/tw-connect`, `/usr/local/lib/tw` and `/var/lib/twin-keys/<account>` |
+
+### 8.17 GateServe: a GATE serves `tw-connect NAME`
+
+*Frozen: 2026-12-24, by the orchestrator of ticket `GateServe` (its F0). Names, signatures,
+formats and promises, no logic. Lanes WAY, SERVE, REG, HOST and CLI code against this section
+and §8.16.6. The owner's answers at the head of the ticket win over its body; where HTBS
+differs, HTBS wins. Amended the same day by the owner's second answers: `.local` is in
+`/data/<TWX>`, the project part in `/home/<TWX>`, the `orx` key writes both repositories, the
+environment is installed at delivery, and the GATE keeps its own copy of the declaration.*
+
+```mermaid
+graph TD
+    D["declaration<br/>[host] · [keys] · [serve]"] -->|"asys apply --role gate"| H["GATE: places, tw scripts,<br/>/etc/adminsys/serve.toml, sshd AllowGroups"]
+    R["htbs request"] -->|"asys register"| D
+    X["tw-connect NAME"] --> S["serve(): lock, keys, install,<br/>pull, deliver, freeze, record"]
+    H --> S
+    S --> A["one TOML answer"]
+```
+
+#### 8.17.1 Privileges
+
+`asys tw-connect NAME` **runs as root** (§8.16.6): as-orx is a locked user and cannot create
+`/home/TWX` or `/data/TWX`, give them away or set ACLs. (The ticket's §2.2 said "as as-orx";
+this replaces it.)
+
+| Runs as | What |
+|---|---|
+| root | reads `SUDO_USER`, its groups and `/etc/adminsys/serve.toml`; holds the locks in `/run/asys/` (`0700`); writes the log `/var/log/asys-serve-<TW>.log` (`0600`); makes the folders `/home/TWX` and `/data/TWX` (owner, mode, ACL) |
+| as-orx | `tw-keys`, every `cgitsync` call, **every read, write and removal under `/var/.cgs`** (root never opens a path there: a link would be followed), and **everything written inside `/home/<TWX>`**, `pixi install` included |
+| as-devx | **every command that reads or writes under `/data`**: each git command of `.local` (clone, init, first commit, config), the `chmod` of its folders, `pixi.toml`. DEVX can write there, so nothing that can read `/var/.cgs` or a person's home ever opens a path there |
+| the login | the links of §8.17.3 in its own home, and its `git config --global` |
+
+The as-orx calls are `runuser -u as-orx -- env -i HOME=/home/as-orx
+PATH=/usr/local/bin:/usr/bin:/bin [GIT_CONFIG_GLOBAL=<tw-keys line>] <argv>`, argv built by
+asys, never a shell string holding input. The login comes from `SUDO_USER` only; empty, unknown
+or `root` is refused. Profile from its groups: `as-orx` or `as-devx` gives role `devx`,
+`as-usrx` gives `usrx`, none is refused (exit 3). Never from an argument. Root only makes the
+two places (`mkdir`, owner, mode, ACL) and writes no file in them; an existing place that is a
+link, or not an `as-orx` folder, is an error. The login's calls are `runuser -u <login> -- env
+-i HOME=<its passwd home> PATH=/usr/bin:/bin <argv>`.
+
+`asys` finds the declaration **not** at run time: the apply renders what serving needs into
+`/etc/adminsys/serve.toml` (no login, key or address).
+
+**The GATE's copy of the declaration** (owner): `/etc/adminsys/gate.toml`, `root:root` `0600`,
+is the reference for logins and keys on that host. ORX copies it there the first time; `asys
+register` and `unregister` edit it; the owner copies it back to `adminSys-secrets`. No role
+writes it, and asys pushes it nowhere.
+
+#### 8.17.2 The declaration and `serve.toml`
+
+```toml
+[keys]                                   # public keys of declared logins
+carol = ["ssh-ed25519 AAAA... you@laptop"]
+
+[serve]                                  # present: this host is a serving GATE
+gate = "MOLO1"                           # the ssh alias written in `local`
+prefix = "ht"
+transfer = "gitlab:htas1"                # provider:owner of the twins
+branch = "HT-BETA"
+fallback_branch = "main"
+twins = ["synthcase"]                    # the NAMEs served
+```
+
+```python
+# gate/schema.py  (REG)
+@dataclass(frozen=True)
+class ServeConfig:
+    gate: str; prefix: str; transfer: str; branch: str; fallback_branch: str
+    twins: tuple[str, ...] = ()
+# Gate gains:  keys: tuple[tuple[str, tuple[str, ...]], ...] = ()   # (login, public lines)
+#              serve: ServeConfig | None = None
+```
+
+All `[serve]` keys are required. Rules (`GateError` naming the key): `gate`
+`^[A-Z][A-Z0-9_]*$`; `prefix` and each of `twins` `^[a-z][a-z0-9]*$`, twins distinct;
+`transfer` `^(github|gitlab|codeberg):[A-Za-z0-9][A-Za-z0-9._-]*$`; branches
+`^[A-Za-z0-9][A-Za-z0-9._-]*$`. `[keys]`: every name is a login of `[host]`, every line one
+public ssh key (`parse_public_key`). No `[host]` list holds `root` or `nobody`. `twins` holds
+at least one name. With `[serve]`, no login or account matches
+`^(<twins>)-[0-9]+$` (it would be a delivered place).
+
+`serve.toml` (WAY writes, SERVE reads): the six `[serve]` keys at top level, `twins` as a list,
+then `cgitsync = "<ADMINSYS_ROOT>/.pixi/envs/cgs/bin/cgitsync"` and
+`tw_keys = "/usr/local/lib/tw/tw-keys"`. The `cgs` environment and the one of
+`<ADMINSYS_ROOT>/sshKeyGen` are installed by ORX (`pixi install -e cgs` in the checkout, `pixi
+install` in `sshKeyGen`), and again after they change: `rebuild host` renews `py` only.
+
+#### 8.17.3 Places
+
+| Path | Owner:group, mode | Holds | Made by |
+|---|---|---|---|
+| `/var/.cgs` | `as-orx:as-orx`, `0700` | the back end, ORX only | role `twin-host` |
+| `/var/.cgs/.tempkeys` | `as-orx:as-orx`, `0700` | genkey's temporary keys, sockets, `<name>.ssh_config`, `<name>.gitconfig` | role `twin-host` |
+| `/var/.cgs/htbs-<TS>/` | `as-orx`, `0700` | GATE's HTBS space; `<TS>` UTC `YYYYMMDDhhmmss`, made once by the first serve; two such folders are an error | serve |
+| `…/htbs-<TS>/.config/<NAME>.cgs` | `as-orx`, `0600` | the recipe of the install | serve |
+| `…/htbs-<TS>/<TW>/` | `as-orx` | the twin's tree (CGSHOME) and its `.cgitsync` | cgitsync |
+| `…/htbs-<TS>/.state/` | `as-orx`, `0700` | `<TW>.installed`, `<TW>.toml`, `<TW>.pending`, `<TW>-<i>.gts`, `<TWX>.front`, `<TWX>.local` | serve |
+| `/home/<TWX>` | `as-orx:as-usrx`, `2750` | **the project part**: the tracked files of the twin's root repository, and the installed pixi environment; read-only to people (ORX, DEVX, USRX) | serve, for every role |
+| `/data/<TWX>` | `as-orx:as-devx`, `2770`, default ACL `g:as-devx:rwx`, `u:as-orx:rwx` | DEVX's results, `.local.git`, `pixi.toml` (the `htas-dev` one, `0640`); **never `as-usrx`** | serve, for a DEVX |
+| `~<login>/htbs-<TS>/<TW>` and `<TW>.git` | the login's | two links to `/data/<TWX>/.local.git`, DEVX and ORX logins only | serve, as the login |
+
+Neither place holds a hypercube, a key, a private or distant repository of the twin (`.pipeline`
+and the others stay in `/var/.cgs`; `.local` is the one exception, in `/data/<TWX>`) or a
+`.cgitsync`. Every state's folder is kept (D5). `TWX` is `NAME-i`.
+
+**The front** (once per `TWX`, marker `<TWX>.front` written last; without it the content is
+removed and made again), all as as-orx with `umask 022`:
+
+1. `git archive HEAD` of the root repository of `<TW>/`, extracted into `/home/<TWX>`: tracked
+   files only, no `.git`, no nested repository.
+2. When the tree holds `.config/htas.pixi.toml`, it is copied over `pixi.toml`. No `pixi.toml`
+   at all: exit 1.
+3. `pixi install` in `/home/<TWX>` (`/usr/local/bin/pixi`, `HOME=/home/as-orx`), inside the
+   300 s: it is never killed, and the next call finishes it.
+
+A person then runs `pixi run htas` there as usual: with the environment installed and its lock
+up to date, pixi writes nothing in the folder (tried on 2026-12-24 with pixi 0.66.0, write
+bits removed, same user; the sandbox cannot prove it for a real environment and another
+user). Changing that environment is a new state, never an edit of the front. The task `htas`
+is declared by the twin, not by asys. `pixi install` runs the twin's packages' install code as
+as-orx: only a declared twin is installed.
+
+**The front refuses** (`ServeError`, whatever the role) a tree whose `.config`,
+`.config/htas.pixi.toml`, `pixi.toml`, `pixi.lock` or `.pixi` is a symbolic link: a committed
+link must not copy a private file into a folder that USRX reads, and `pixi install`, run as
+as-orx beside its keys, must not write its lock or environment through one.
+
+**`.local`** (made at the first DEVX delivery of a `TWX`, marker `<TWX>.local`, which SERVE
+writes as as-orx), as **as-devx** (`runuser -u as-devx -- env -i HOME=/home/as-devx ...`):
+
+- the previous one is the `.local.git` of the highest `NAME-j`, `j < i`, that has one. It is
+  carried on: `git -c safe.directory=<it> clone --bare --no-local <it> /data/<TWX>/.local.git`
+  (`--no-local`, since DEVX can write the source). as-devx holds no private file, so a link,
+  `alternates` or `commondir` planted there leads nowhere that DEVX cannot already read, and a
+  race wins nothing; a refusal of them may stay as a second guard, it is not relied on;
+- with none: `git init --bare --shared=group -b <fallback_branch>`, then one empty first commit
+  (cgitsync refuses to clone an empty repository);
+- then `core.sharedRepository = group`, and the folders group-writable and setgid.
+
+**How `<gate>:htbs-<TS>/<TW>` reaches it.** ssh resolves the path from the home of the login
+the alias names. At each DEVX delivery, as the caller: `~/htbs-<TS>/` (`0700`), the links
+`<TW>` and `<TW>.git` (`ln -sfn`; a path there that is not a link is an error), and
+`safe.directory` for `/data/<TWX>/.local.git` in its global git config. The same is done, as
+each of them, for every other `as-devx` login that already has the link, so that nobody keeps
+pushing to the previous state. The string never changes with `i`; only the links do. A USRX
+gets no link and reaches nothing under `/data` (see **Open for M1** below).
+
+**Open for M1, not decided.** htbs writes `.local` (`private`, `writable`) into the `.cgs` of
+both profiles. Measured with cgitsync 9.6.0 and local stand-in remotes: a private repository
+that cannot be read makes the whole `cgitsync bootstrap` fail (exit 1, tree half made, nothing
+skipped), so **a USRX's bootstrap fails** and htbs exits 2. Also measured: 9.6.0 refuses the
+provider `MOLO1` itself (`choose from: codeberg, custom, github, gitlab`), for both profiles
+(D7, asked of ComplexGitSync). asys invents no `.local` for a USRX.
+
+Constants. `roles/twin_host.py` (HOST): `CGS_ROOT = "/var/.cgs"`, `TEMPKEYS_DIR =
+"/var/.cgs/.tempkeys"`, `CGS_ROOT_MODE = "0700"`. `gate/serve.py` (SERVE): `SERVE_USER =
+"as-orx"`, `CGS_ROOT = "/var/.cgs"`, `TEMPKEYS_DIR`, `FRONT_ROOT = "/home"`, `FRONT_MODE =
+"2750"`, `DATA_PARENT = "/data"`, `DATA_MODE = "2770"`. A merged sandbox test pins the two
+equal.
+
+`TwinHostRole(twins, profiles, orx, serve: bool = False)`: with `serve` it lists the profiles
+even with no login and no twin, lists `/data` (`root:root` `0755`) even with no `[[twin]]`
+(a served DEVX's place is made inside it), and, after the data roots, `/var/.cgs` and
+`.tempkeys`. The rest of §8.16.5 is unchanged.
+
+#### 8.17.4 Serving (`gate/serve.py`, lane SERVE)
+
+```python
+class ServeError(AdminSysError):  code: int
+@dataclass(frozen=True)
+class Settings:  gate, prefix, transfer, branch, fallback_branch, twins, cgitsync, tw_keys
+def load_settings(fs: Fs, path: str = "/etc/adminsys/serve.toml") -> Settings: ...
+@dataclass(frozen=True)
+class Served:  answer: str; role: str; twx: str; home: str; data: str   # data "" for a usrx
+def serve(name: str, login: str, host: HostProtocol, *, settings: Settings | None = None,
+          now: Callable[[], datetime] | None = None) -> Served: ...
+def install(name: str, host: HostProtocol, *, settings: Settings | None = None,
+            now: Callable[[], datetime] | None = None) -> None: ...          # asys twin install
+def serve_script(name: str, settings: Settings) -> str: ...                  # --dry-run, bash -n
+```
+
+`TW = <prefix>-<NAME>`. A NAME not in `twins` is refused (exit 5), message naming it. Order,
+under a `flock` per twin (`/run/asys/serve-<TW>.lock`, wait at most 240 s, then exit 6; a
+second lock `/run/asys/serve.lock` only to make `htbs-<TS>`):
+
+1. **Keys.** `tw-keys orx`; its line is `GIT_CONFIG_GLOBAL` of every later call.
+2. **Install** when `.state/<TW>.installed` is absent (D3): remove a half-made `<TW>/`, write
+   the recipe, `cgitsync bootstrap <recipe> <TW> --cgs-path <htbs-TS>`, then the marker. The
+   install is never killed for time: asys ignores `SIGHUP` and `SIGPIPE`, sends every child's
+   output to the log, and the next call waits on the lock or finishes it.
+3. **Update.** `cgitsync pull --search-dir <TW>`, then read the current State (that of the
+   highest ledger entry of the tree) and its `[tree_integrity] merkle_root`. Then **finish an
+   unfinished record**: when `.state/<TW>.pending` holds `n` and `release list` shows
+   `<TW>-<n>`, record `n` from the State **that release names** (its `state` field, read from
+   the tree's `.cgitsync`), never from the current one, and remove `.pending`. Everything that
+   can refuse (the pixi files, the branch, the links of the front, a `pixi.toml` to install) is
+   checked here, before any release.
+4. **Which `i`.** `.state/<TW>.toml` holds `i` and `merkle_root`. Same root: that `i`, and the
+   saved `<TW>-<i>.gts`, byte for byte. New root or no record: `i + 1` (first: 1).
+5. **Record first**, only for a new `i`: write `<TW>.pending`; `cgitsync release freeze
+   "state <i>" --force-tag <i> --search-dir <TW>` (tag `<TW>-<i>`); read the State again;
+   write `<TW>-<i>.gts`, then `<TW>.toml` (temporary file and rename) with **that** root;
+   remove `.pending`. `freeze` commits what is pending in the tree and pulls before it tags,
+   so the State and the commit differ from those of step 3.
+6. **Deliver** for that `i` (idempotent), only now, from the tree the record names: the front;
+   then for a DEVX `/data/<TWX>`, `.local`, its `pixi.toml` and the links, all as §8.17.3. The
+   pixi texts of the answer are read again here. A delivery that fails leaves `i` recorded and
+   is finished by the next call.
+7. **Answer.**
+
+Any failure prints nothing on stdout; `<TW>.toml` changes only once a release is made. A
+partial `freeze` (a tag on one repository, then the pipeline moved) can leave `i` refused as
+taken: ORX removes that tag by hand, asys never deletes one.
+
+**What the twin's repositories must have** (tried on 2026-12-24, cgitsync 9.6.0, local
+stand-in remotes): `release freeze` refuses a private repository that is not on its own branch,
+so `<TW>-pipeline` needs the branch `<TW>_<branch>` before the first `tw-connect`. **ORX
+creates it by hand, once per twin** (owner, 2026-12-24); asys creates no branch. Two pulls after a freeze keep the same Merkle root.
+
+**What the verb leaves to SERVE:** `serve` and `install` load `serve.toml` themselves when
+`settings` is `None`; they set `SIGHUP` and `SIGPIPE` to ignored; and no child writes on the
+caller's stdout or stderr descriptors (each is captured or sent to the log), so stdout holds
+only the answer the verb prints. The verb's redirection of Python's stdout does not reach a
+child.
+
+The recipe written by asys (the GATE's own, with no `.local` until ComplexGitSync answers D7):
+
+```toml
+project = { name = "<TW>", default_branch = "<branch>" }
+repos = [
+    { repository = "<transfer>/<TW>", fallback_branch = "<fallback_branch>" },
+    { repository = "<transfer>/<TW>-pipeline", relative_path = ".pipeline", fallback_branch = "<fallback_branch>", private = true, writable = true },
+]
+```
+
+The answer's `pixi` texts (htbs places them on X) are read **as as-orx** from the tree: `<TW>/.config/htas.pixi.toml` and
+`htas-dev.pixi.toml`. A file must hold a `[tasks]` table with that one task, else exit 1. An
+absent file omits the key `pixi` (and leaves `/data/<TWX>` without `pixi.toml`), with a
+warning. These rules concern the answer and `/data`; the front's `pixi.toml` is §8.17.3.
+
+#### 8.17.5 The answer (`gate/answer.py`, lane SERVE)
+
+```python
+@dataclass(frozen=True)
+class Answer:
+    tw, twx: str; i: int; branch, pipeline, local, cgs, home, host_ts, state,
+    merkle_root, gts: str; role: str = "usrx"; pixi: str = ""
+    def to_toml(self) -> str: ...
+```
+
+stdout holds this one document and nothing else, keys in this order: `tw`, `twx`, `i` (bare
+integer), `branch`, `pipeline`, `local`, `cgs`, `home`, `host_ts`, `state`, `merkle_root`,
+`gts`, `role` (always sent), `pixi` (when there is one). Every string is one TOML basic string
+with escapes (quotes, backslash, control characters and `DEL` escaped; other characters as they
+are), so `tomllib` gives `gts` back byte for byte.
+
+| Key | Value |
+|---|---|
+| `tw`, `twx`, `i` | `<prefix>-<NAME>`, `<NAME>-<i>`, `i` |
+| `branch` | the root's branch in the State; `branch` or `fallback_branch`, else exit 1 |
+| `pipeline`, `cgs` | `<transfer>/<TW>-pipeline`, `<transfer>/<TW>` |
+| `local` | `<gate>:htbs-<TS>/<TW>` (frozen string only: D7) |
+| `home` | `/home/<TWX>`, for both roles |
+| `host_ts` | `htbs-<TS>` |
+| `state`, `gts` | `<TW>-<i>.gts`, its text |
+| `merkle_root` | the State's `[tree_integrity] merkle_root` |
+
+A DEVX is also told `/data/<TWX>` on stderr, once: `serve()` says it, `cli.py` does not.
+
+**The request** (htbs prints it, `#` comment lines included): `kind = "tw-connect"`, `name`,
+`gate`, `login` (optional), `public_keys` (list of one-line strings). Unknown keys are ignored.
+
+#### 8.17.6 `tw-keys` (lane WAY) and `genkey temp` 2.7.0
+
+genkey 2.7.0 has `temp create | list | agent | revoke | expire | unlock | run`; there is no
+`serve` and no `twin-key`. ORX makes the keys by hand, as as-orx: `genkey temp create --name
+orx --provider gitlab --repo OWNER/<TW> --repo OWNER/<TW>-pipeline --dir /var/.cgs/.tempkeys`,
+and registers the printed public keys at the provider **with write access on both** (owner):
+`release freeze` tags the project repository and the pipeline one. asys never makes or reads a
+private key.
+
+**The keys end.** `temp create` gives 12 hours unless `--lifetime` says more, and at most 30
+days. Serving stops when they end, until ORX runs `temp revoke --name orx`, creates them again,
+registers the new public keys and deletes the old ones at the provider; `temp create` refuses
+while the old key files are there, and `temp list` shows the end dates. `twin-ready` does not
+check the end date. `TUTOS/Serve-a-twin.md` step 3 says so.
+
+**Host keys.** genkey's `ssh_config` names no `known_hosts`, so ssh uses
+`/home/as-orx/.ssh/known_hosts`. **ORX fills it by hand**, with the keys the provider
+publishes, checked against its published fingerprints, before the first `tw-connect`; asys
+neither writes it nor relaxes `StrictHostKeyChecking`. Without it the first ssh fails.
+
+`tw-keys [--dry-run] NAME`, run as as-orx; NAME `^[a-z0-9]{1,16}$`:
+
+1. `genkey temp list --name NAME --dir D --json` (rows: `name`, `repo` = `OWNER/NAME`,
+   `provider`, `kind`, `state`).
+2. `genkey temp agent --name NAME --dir D --ssh-config D/NAME.ssh_config` (aliases
+   `<provider>-<name>-<owner>-<repo>`, lower case).
+3. Writes `D/NAME.gitconfig` (`0600`): `user.name = as-orx`, `user.email = as-orx@<hostname>`,
+   `core.sshCommand = ssh -F D/NAME.ssh_config`, and for each live ssh key
+   `url."<alias>:OWNER/NAME.git".insteadOf = git@<host>:OWNER/NAME.git`.
+4. Prints **one line**, the path `D/NAME.gitconfig`.
+
+`D` is `/var/.cgs/.tempkeys`, genkey is
+`@ADMINSYS_ROOT@/sshKeyGen/.pixi/envs/default/bin/python -I -m sshKeyGen`; a test overrides them
+with `TW_KEYS_DIR` and `TW_GENKEY` (asys passes neither). Exit 0; 1 genkey or a write failed;
+2 usage; 3 no live ssh key of NAME; 5 not as-orx. `--dry-run` prints the bash and runs nothing.
+
+#### 8.17.7 Registration (`gate/register.py`, lane REG)
+
+```python
+@dataclass(frozen=True)
+class Request:  name: str; gate: str; public_keys: tuple[str, ...]; login: str = ""
+    @classmethod
+    def from_toml(cls, text: str) -> "Request": ...          # ValueError
+@dataclass(frozen=True)
+class Edit:  path: Path; login: str; profile: str; fingerprints: tuple[str, ...]; text: str
+             base: str = ""                                   # sha256 hex of the bytes read
+def fingerprint(public_key: str) -> str: ...                 # "SHA256:..." as ssh-keygen -l
+def register(path: Path, request: Request, profile: str = "usrx", login: str = "") -> Edit: ...
+def unregister(path: Path, login: str) -> Edit: ...
+def save(edit: Edit) -> None: ...                            # locked; temporary file and rename, mode kept
+class UnregisterRole(Role):
+    def __init__(self, login: str) -> None: ...              # name "unregister"
+```
+
+`register` and `unregister` write nothing: they return the new declaration text, the rest of the
+file unchanged, already accepted by `validate`. `register` refuses (`ValueError`): `kind` not
+`tw-connect`, no login (neither `--login` nor the request), a reserved name, a login already
+declared (naming its profile), no key, a line that is not a public ssh key, a `GateError` of the
+new text. It adds the login to `[host] <profile>` and `[keys]`. `unregister` removes it from
+both and refuses an undeclared login. No message says "private key" (the secret guard).
+
+**The login is the requester's word, so it binds no account that exists.** `register` refuses a
+login taken from the request (no `login` argument) when the machine already has an account of
+that name (`pwd`), whoever it is: the installing administrator, a colleague, an account
+`unregister` left behind. The message says so and names `--login`: only ORX's own `--login L`
+gives a key to an existing account, after ORX has checked that the requester is that person.
+System and reserved names stay refused with or without it.
+
+**`unregister` never removes who is needed to get back in.** It refuses (`ValueError`) the login
+in `SUDO_USER` (nobody removes themselves); the last `[host] orx` login; and an `orx` login
+that has `[keys]` when no other `orx` login has any. Changing that is a hand edit.
+
+**The request against `[serve]`.** When the declaration has `[serve]`, `register` refuses a
+request whose `name` is not in `serve.twins`. Its `gate` is **not** compared: it is the ssh
+alias the requester used, their own word.
+
+`UnregisterRole` alone does not repeat these refusals: it is only built after `unregister` has
+accepted the login, which the verb does first.
+
+**One writer.** `register` and `unregister` put the digest of the bytes they read in `Edit.base`;
+`save` holds an exclusive `flock` on the folder of the declaration while it reads the file
+again, refuses (`ValueError`, run the command again) when the digest differs, and renames.
+
+`UnregisterRole.resources` is three idempotent `Run`s: lock and expire (`usermod -L -e 1`),
+remove from the administrative group if in it, and remove `~login/.ssh/authorized_keys`, run
+**as the login**. The `as-*` groups drop it through `GroupMembers`. The account and its home
+are kept. An open session is not cut.
+
+#### 8.17.8 sshd, the profile and the keys (lane HOST)
+
+```python
+# roles/host_entry.py
+class HostEntryRole(Role):   # name "host-entry"
+    def __init__(self, serve: bool, profiles: Profiles = Profiles(),
+                 keys: Sequence[tuple[str, Sequence[str]]] = ()) -> None: ...
+# resources/allow_groups.py
+@dataclass(frozen=True)
+class AllowGroups(Resource):  groups: tuple[str, ...]; keyed: tuple[str, ...]; orx: tuple[str, ...]
+                              usrx: tuple[str, ...] = ()    # the logins left in as-usrx
+```
+
+- One `AuthorizedKey` per (login, key); a login whose account is expired is unexpired (`~`,
+  `usermod -e ''`) first. `AuthorizedKey` now **writes as the user** (`runuser -u <login>`), so
+  that a link in a home is never followed by root (`resources/authorized_key.py`, HOST's).
+- With `serve`: `File("/usr/local/bin/asys-profile", share/host/asys-profile, 0755)`, then
+  **last** `AllowGroups(("as-usrx", os.sudo_group()), keyed, profiles.orx, profiles.logins)`, written as
+  `AllowGroups as-usrx <sudo group>` through the `SshdSetting` drop-in (`sshd -t`, then reload).
+  It refuses (`SafetyRefusal`) unless an ORX login or a member of the administrative group has
+  a key, on disk or in `keyed`, and when `SUDO_USER` is set and would be in neither group
+  (a login of `usrx` counts as in `as-usrx`). `SUDO_USER=root` counts as unset, in the plan
+  and in the command: it is a root shell, and AllowGroups cuts root's ssh login on purpose.
+- `GateRole` = ORX + `TwinHostRole(…, serve=serving)` + `TwConnectRole(twins, serve)` +
+  `HostEntryRole(serving, profiles, keys)`, the last only when serving or keys are declared.
+  A host with no `[serve]` gets no `AllowGroups`. Until Gate A, read `getattr(gate, "serve",
+  None)` and `getattr(gate, "keys", ())`.
+- `asys-profile`: no argument; from `id -nG` prints `orx`, `devx` or `usrx` (exit 0), else
+  `unregistered` (exit 3); any argument exit 2.
+
+#### 8.17.9 The verbs and exit codes (`cli.py`, lane CLI)
+
+| Command | Does |
+|---|---|
+| `asys tw-connect NAME [--dry-run]` | root (else 3); login = `SUDO_USER`; prints `Served.answer` and nothing else on stdout. `--dry-run` prints `serve_script`, needs no root |
+| `asys twin install NAME [--dry-run]` | root; `install()`: the same steps 1 and 2, ahead of the first call |
+| `asys register FILE\|- [--gate GATE.toml] [--profile usrx\|devx\|orx] [--login L] [--dry-run] [--yes]` | shows login, profile, fingerprints; plans the role `gate` of the new file; confirms; `save`; applies |
+| `asys unregister LOGIN [--gate GATE.toml] [--dry-run] [--yes]` | confirms; applies the role `unregister` alone; `save`; plans and applies the role `gate` of the new file |
+
+`--gate` defaults to `/etc/adminsys/gate.toml` (§8.17.1); a missing file is a usage error that
+names it. After a save, both verbs print that the file is to be copied back to
+`adminSys-secrets`. With `FILE` `-`, `--yes` or `--dry-run` is required. `--dry-run` writes nothing: it validates the
+new text in memory and prints the commands as bash, in the order they would run.
+
+**Every step can be run again.** `register`: a refusal in the plan saves nothing and runs
+nothing (exit 3). `unregister` cuts access **first**, so no refusal of the `gate` role can leave
+a removed person in; if `UnregisterRole` fails nothing is saved and the same command is run
+again. After a save, when the `gate` role refuses or fails, the verb also prints how to finish:
+`asys apply <the declaration> --role gate`.
+
+`_role_options`: `tw-connect` gets `twins` and, when not None, `serve`; `twin-host` also gets
+`serve=True` when `gate.serve` is not None; `host-entry` gets `serve` (a bool: `gate.serve` is
+not None), `profiles` and `keys`, and is in `NEEDS_GATE`.
+`cli` reaches SERVE and REG only through `_serve_api()` and `_register_api()`, which import
+the module and return it; its tests replace those two functions.
+
+Exit codes of `tw-connect` and `twin install`: 0 served; 1 failed; 2 usage or bad NAME; 3 refused
+(not root, no login, no profile); 5 unknown twin; 6 busy, run again. Never 255 (ssh's).
+
+#### 8.17.10 What follows elsewhere (lane WAY)
+
+- `rebuild twin` keeps its verb: one `Run`, `sudo -u <a> -g usrx-<a> -H sh -c 'cd "$HOME" &&
+  PATH="/usr/local/bin:$PATH" exec pixi run cgitsync bootstrap .config/<recipe>.cgs <recipe>'`
+  (`devx-<a>` and `<recipe>-dev-<str>` with `--dev`); `requires` is the `.cgs` file.
+- `readiness.py`: `serve-usr`, `serve-dev`, `serve-dev-denied` are removed. On a serving GATE,
+  when no ACCOUNT is asked, `twin_ready` adds **one host report**, account `(serve)`, with
+  `plan-empty` (ORX), `gate-usr` (USRX: `sudo -l -U as-usrx` lists `tw-gate`), `cgs-env`
+  (ORX: as-orx can run `<ADMINSYS_ROOT>/.pixi/envs/cgs/bin/cgitsync`) and `genkey-env` (ORX:
+  `<ADMINSYS_ROOT>/sshKeyGen` is there and as-orx can import `sshKeyGen` with its python), with or
+  without a `[[twin]]`, so that a serving GATE with none is never "ready" with nothing checked.
+  The last three are in no per-twin list; a failed one names the
+  command that repairs it. It prints like a twin (`twin (serve)`) and counts in
+  `ready: n of m twin(s)`. `plan-empty` plans `twin-host` (with `serve=True` when
+  serving), `TwConnectRole(gate.twins, gate.serve)`, and `host-entry` when serving or `[keys]`
+  are declared.
+- **A host that ran 0.7.0** keeps `/usr/local/lib/tw/tw-serve`, and, when it is not a serving
+  GATE, the old `tw-connect` and sudoers file: asys removes nothing. None was ever applied by
+  asys on a real host, so no migration code; `Install-a-GATE` names the three files to remove
+  by hand (lane DOC).
+
+#### 8.17.11 Files, lanes, stubs
+
+One owner per file; the list is closed (a file not listed is nobody's).
+
+| Lane | Owns |
+|---|---|
+| **WAY** | `share/tw/*` (`tw-serve` removed; new `tw-gate`, `tw-keys`), `roles/tw_connect.py`, `roles/rebuild_twin.py`, `readiness.py`, `tests/test_role_tw_connect.py`, `tests/test_role_rebuild.py`, `tests/test_readiness.py`, `tests/sandbox/test_sandbox_tw_connect.py` |
+| **SERVE** | `gate/serve.py`, `gate/answer.py`, `tests/test_serve.py`, `tests/test_answer.py`, `tests/sandbox/test_sandbox_serve.py` |
+| **REG** | `gate/register.py`, `gate/schema.py`, `tests/test_register.py`, `tests/test_schema.py`, `tests/sandbox/test_sandbox_register.py` |
+| **HOST** | `share/host/asys-profile`, `roles/host_entry.py`, `roles/gate.py`, `roles/twin_host.py`, `roles/ssh_harden.py`, `resources/allow_groups.py`, `resources/authorized_key.py`, `resources/sshd.py`, `tests/test_role_host_entry.py`, `tests/test_role_gate.py`, `tests/test_role_twin_host.py`, `tests/test_role_ssh_harden.py`, `tests/test_authorized_key.py`, `tests/test_sshd.py`, `tests/sandbox/test_sandbox_gate.py`, **`tests/sandbox/boot.sh`, `conftest.py`, `sandbox_harness.py`** |
+| **CLI** | `cli.py`, `tests/test_cli.py`, `tests/sandbox/test_sandbox_cli.py` |
+| **DOC** (wave B) | `TUTOS/Serve-a-twin.md`, `TUTOS/Install-a-GATE.md`, `TUTOS/Groups-logins-ACL.md`, `TUTOS/Host-security-levels.md`, `docs/02-accounts-and-access.md`, `README.md` |
+
+- **Stubs.** WAY: any object with the six `ServeConfig` attributes (the type imported under
+  `TYPE_CHECKING` only); `tw-gate` judged with a stand-in `python`; `tw-keys` with a stand-in
+  genkey. SERVE: a `Settings` built in the test, stand-in `cgitsync` and `tw-keys` scripts or
+  fake runner answers. REG: `Run` and `Role` exist. HOST: a stub gate object; `TwConnectRole`
+  patched in `test_role_gate.py`. CLI: the two `_*_api` functions.
+- **Sandbox.** A lane's sandbox file uses the fixtures as they are and appends `[keys]` and
+  `[serve]` to `declaration()` itself. A test that needs another lane skips with that reason
+  until the merge; no such skip is left at Gate A. `boot.sh` gives stand-ins for `sshd` and the
+  service manager in `/usr/local/sbin`, and a `sshd_config` with its `Include` (HOST).
+- **End to end** (SERVE's sandbox file, at Gate A): apply a serving declaration, `register` a
+  login from an htbs request, `tw-connect` as that login through real sudo, check the answer
+  by the table of HTBS's §7, the modes of the places, an unchanged `i`, a new root giving
+  `i + 1`, and that a USRX reads neither `/data/<TWX>` nor `/var/.cgs` and cannot write
+  `/home/<TWX>`; that a DEVX clones and pushes `~/htbs-<TS>/<TW>`, still after `i + 1`, with the
+  history kept. `git` there is real; `pixi` and `cgitsync` are stand-ins.
+- **Merge order:** REG, then HOST **and WAY together** (HOST's `GateRole` calls WAY's new
+  `TwConnectRole`), then SERVE, then CLI, each after the orchestrator passes it.
+- **Guards** unchanged: no identifier or string with `ukey` or `token`, no "private key" text,
+  no OS tool name in `src/`.
+- **Lint.** `common/check-syntax.sh` reaches `share/tw` and `share/host` (added at Gate A).
