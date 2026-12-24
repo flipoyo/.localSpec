@@ -57,7 +57,7 @@ graph LR
 - The `pixi.toml` the GATE transmits holds one task and no other: `htas` for a USRX, `htas-dev` for a DEVX; htbs refuses any other with exit 5 and never overwrites a `pixi.toml` with other bytes. — `AdditionalSpecs.md` §6
 - `git clone` of the public twin never asks a password on the terminal; a repository that asks one is private, and htbs answers `Private twin only, you must present a ukey.`, then `ukey create` with no ukey, `ukey passwd` with one. — `AdditionalSpecs.md` §5
 - htbs never reveals an address or a uid: what other programs print goes through `whois.redact`, and no printed command carries the GATE address. — `AdditionalSpecs.md` §5
-- `ssh-copy-id` runs only on a terminal, for the key of the `Host` of the GATE, after the key is made and once after a refusal; the login on the GATE is never the e-mail. — `AdditionalSpecs.md` §5, §6
+- `htbs` never copies a key to a GATE: a refused key prints the request I1; the login on the GATE is never the e-mail. — `AdditionalSpecs.md` §5, §6
 - `htbs` asks questions only on a terminal and never the master password: genkey asks it. — `AdditionalSpecs.md` §6
 - `__init__.py` exports `__version__` alone and imports no module; every subprocess goes through a `Runner` that tests replace. — `AdditionalSpecs.md` §4.2
 - Every HTBS document is TOML, never JSON or YAML; a class that reads one carries `from_dict`, `to_dict` and its TOML reader, and what htbs writes is rendered by `LocalSpace`. — `AdditionalSpecs.md` §4.3
