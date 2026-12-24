@@ -66,7 +66,10 @@ graph LR
 - The `secrets/**` rule of `.gitattributes` stays one release as a guard, then goes; nobody creates or pushes the secrets repository but the owner. — `AdditionalSpecs.md` §8.15.6, §8.15.7
 - A twin builds its compiled code in the pixi environment of the project that declares it (`pixi run -m <path> <task>`), never with the host's compilers; a GATE host needs only what `base` installs, and `build` is for a project installed outside pixi (until GD also the safety net of MOLO1 and HTB1, then dropped from both declarations, packages kept). — `AdditionalSpecs.md` §8.13.2, §8.13.5
 - The group `build` keeps the commands gcc, gfortran, make, bison and flex on every family; a test fails if one is dropped. — `AdditionalSpecs.md` §8.13.5
-- A `Directory` with `mode=""` leaves the mode as found, neither set nor checked; the twin-host role uses it for `/home/<account>/.cgs` only (D7). — `AdditionalSpecs.md` §8.13.5
+- A `Directory` with `mode=""` leaves the mode as found, neither set nor checked (`private` still closes group and other); the twin-host role uses it for `/home/<account>/.cgs` only (D7). — `AdditionalSpecs.md` §8.13.5
+- A twin's `.cgs` is `private`: no ACL, no group or other bit, at creation and whenever found open. — `AdditionalSpecs.md` §8.13.5
+- A probe of what a user may reach uses the bash builtin `test`, never an external `test`. — `AdditionalSpecs.md` §8.16.7
+- A change to a role, a resource or `share/tw/` is judged in `tests/sandbox/` by what the kernel then allows, not only on fakes. — `as-dev.md` §Testing
 - Python work goes through `pixi`, never bare `pip`, `python -m pip` or `venv`. — `DevSpecs.md` §Python Environment and Package Management
 
 ## The two levels

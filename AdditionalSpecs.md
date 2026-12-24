@@ -1038,8 +1038,15 @@ twins and no `orx`:
    login, account, "2770")`.
 
 A `Directory` with `mode=""` leaves the mode as found: `install -d` has no `-m`, no `chmod` is
-planned, and the mode is not checked (owner and group still are). The role uses it for
+planned, and the mode is not checked (owner and group still are; `private`, below, closes the
+group and other bits). The role uses it for
 `/home/<a>/.cgs` only (Molo1Takeover D7(b)); every other directory keeps its mode.
+
+*Amended 2026-12-24 (found by `tests/sandbox`).* `/home/<a>/.cgs` is also `private=True`. The
+home's default ACL was handed down to it at creation, and its mode was `0755`, so as-devx could
+write it and as-usrx read it. `Directory(private=True)` creates the folder with no ACL and no
+group or other bit (`setfacl -b` then `chmod go=`), and closes one found open. The owner's bits
+are still left as found. `private` refuses an `acl` and an open `mode`.
 
 Module constants of `twin_host.py`: `PUBLIC_MODE = "2770"`, `AREA_MODE = "0750"`,
 `PRIVATE_MODE = "0700"`, `HOME_MODE = "0710"`, `HOME_PLACE_MODE = "2770"`,
@@ -1608,6 +1615,9 @@ executable, shellcheck-clean), the real MOLO1 scripts ported to English with no 
 the naming below. Installed as `/usr/local/bin/tw-connect` and `/usr/local/lib/tw/tw-serve`,
 `root:root`, `0755`. They carry no address, key or login.
 
+`tw-serve` puts `/usr/local/bin` first on its `PATH`: `pixi` is one file there, and the
+`secure_path` of the RHEL family leaves that folder out (found 2026-12-24 by `tests/sandbox`).
+
 **Naming (owner, 2026-12-22).** `$TW` is the twin's name, its project name (`^[a-z][a-z0-9]*$`).
 `$i` is its generation, an integer `>= 1`, and refers to a `.cgs` file; with no `$i` the twin is
 its latest generation, the main branch of the project.
@@ -1660,6 +1670,9 @@ the declaration. Exit codes are §8.2's, plus **4**, not ready.
 CLI: `twin-host` gets `twins`, `profiles` and `orx`; `tw-connect` gets `twins`; both need a
 GATE.toml. A role name `gate`, `twin-host` or `tw-connect` without one is a usage error.
 
+Each probe of a place is `runuser -u <profile> -- bash -c 'test ...'`: the builtin asks the kernel.
+An external `test` that reads mode bits only (uutils, on Ubuntu) ignores every ACL.
+
 ```python
 # readiness.py   (new, CV)
 Side = Literal["ORX", "DEVX", "USRX"]
@@ -1675,7 +1688,7 @@ def twin_ready(host: HostProtocol, gate: Gate, accounts: Sequence[str] = (),
 def render_readiness(reports: Sequence[Readiness]) -> str: ...
 ```
 
-`twin_ready` changes nothing and only reads (`runuser -u <profile user> -- test ...`, `sudo -l -U
+`twin_ready` changes nothing and only reads (`runuser -u <profile user> -- bash -c 'test ...'`, `sudo -l -U
 <profile user> ...`, `getfacl`); it needs root to act as the profile users, and raises
 `NotRootError` otherwise (exit 3). Its checks, by `name`:
 
